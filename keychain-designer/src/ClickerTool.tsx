@@ -106,24 +106,29 @@ export default function ClickerTool({ dark }: { dark: boolean }) {
         <ColorField label="สีชื่อ" value={nameColor} onChange={setNameColor} />
 
         <div className="field download">
-          <label>ดาวน์โหลดไฟล์ STL (3 ชิ้น)</label>
+          <label>ดาวน์โหลดไฟล์ STL</label>
           <div className="download-grid">
-            <button className="dl-btn" disabled={off} onClick={() => model && saveStl(model.print.base, `${stem}-housing.stl`)}>
+            <button className="dl-btn" disabled={off} onClick={() => model && saveStl(model.print.base, `${stem}-base.stl`)}>
               <span className="dl-dot" style={{ background: bodyColor }} />
-              ตัวเรือน + ห่วง
+              ฐาน (ตัวเรือน + ห่วง)
             </button>
             <button className="dl-btn" disabled={off} onClick={() => model && saveStl(model.print.lid, `${stem}-cap.stl`)}>
-              <span className="dl-dot" style={{ background: bodyColor }} />
-              ฝา (keycap)
-            </button>
-            <button className="dl-btn primary" disabled={off || !hasName} onClick={() => model && saveStl(model.print.name, `${stem}-name.stl`)}>
               <span className="dl-dot" style={{ background: nameColor }} />
-              ชื่อ
+              ฝา (พร้อมชื่อ)
+            </button>
+            <button className="dl-btn primary" disabled={off} onClick={() => model && saveStl(model.print.all, `${stem}-all.stl`)}>
+              <span className="dl-dot" style={{ background: bodyColor }} />
+              ทั้งหมด (ฐาน + ฝา)
             </button>
           </div>
           <div className="sub">
-            ไฟล์วางตามท่าพิมพ์แล้ว: ตัวเรือนตั้งตามปกติ, ฝาคว่ำหน้าลง (ไม่ต้องใช้ support), ชื่อวางราบ · ประกอบ: กดสวิตช์ลงรูเพลทจนคลิปล็อก
-            เสียบฝาลงบนก้านกากบาท แล้ววางชื่อลงร่องบนฝา (ทากาว)
+            ไฟล์วางตามท่าพิมพ์แล้ว ไม่ต้องใช้ support: ฐานตั้งตามปกติ, ฝาหงายชื่อขึ้น (ขอบรอบฝากับแกนกากบาทวางบนฐานพิมพ์)
+            {hasName && (
+              <>
+                {' '}· ชื่อสีอื่น: ตั้งเปลี่ยนสีเส้นที่ความสูง <b>{model!.colorChangeAt.toFixed(1)} mm</b> (ผิวบนของฝา)
+              </>
+            )}
+            {' '}· ประกอบ: กดสวิตช์ลงรูเพลทจนคลิปล็อก แล้วเสียบฝาลงบนก้านกากบาท
           </div>
         </div>
 

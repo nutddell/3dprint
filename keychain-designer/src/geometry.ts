@@ -941,8 +941,9 @@ export async function buildGriptok(text: string, fontOpt: FontOption): Promise<G
 // Clicker name keychain: a housing that holds a keyboard switch (Cherry MX style) and a keycap-
 // like lid with the name. Housing: floor, cavity for the switch body, a 1.5 mm "plate" with the
 // 14 mm hole the switch clips into, and a low wall around the lid; a big round loop on the left.
-// Lid: plate with a cross socket underneath (printed upside down, no supports) and a shallow
-// name-shaped pocket on top; the name is its own piece that sits in the pocket.
+// Lid: plate with the name raised on top, a cross socket boss underneath and a closed skirt
+// round the edge (clear of the switch). It prints name up: boss and skirt stand on the bed, the
+// plate bridges between them, and the name colour is a filament change at one layer height.
 
 export interface ClickerParams {
   /** Square hole the switch clips into, mm (MX: 14). */
@@ -983,17 +984,21 @@ const CLICKER_WALL = 1.6 // wall around the lid
 const CLICKER_WALL_ABOVE = 6 // wall height above the plate
 const CLICKER_LID_CLEAR = 0.4 // gap between lid and wall
 const CLICKER_LID = 3 // lid plate thickness
-const CLICKER_NAME_POCKET = 0.6 // name pocket depth in the lid
-const CLICKER_NAME = 1.6 // name piece thickness (stands 1 mm proud)
+const CLICKER_NAME = 1.2 // name raised on the lid
+const CLICKER_LEG = 1.2 // lid skirt wall thickness
+const CLICKER_SWITCH_CLEAR = 0.8 // skirt keeps this far outside the plate hole (switch top housing)
+const CLICKER_PLATE_GAP = 6 // mm between base and lid in the combined print file
 const CLICKER_NAME_MARGIN = 2 // mm between the name and the lid edge
 const CLICKER_RING_OUTER = 5 // loop radius (2.5 mm of plastic around the hole)
 const CLICKER_RING_INNER = 2.5 // Ø5 mm hole
 const CLICKER_RING_THICK = 4
 
 export interface ClickerModel extends KeychainModel {
-  /** Print-ready pieces: housing as is, lid upside down, name flat. */
-  print: { base: THREE.BufferGeometry; lid: THREE.BufferGeometry; name: THREE.BufferGeometry }
+  /** Print-ready pieces: housing as is, lid name up (lid + name), and both on one plate. */
+  print: { base: THREE.BufferGeometry; lid: THREE.BufferGeometry; all: THREE.BufferGeometry }
   nameHeight: number
+  /** Height on the printed lid where the name starts (filament change), mm. */
+  colorChangeAt: number
 }
 
 function scaleAbout(paths: Path[], k: number, cx: number, cy: number): Path[] {
@@ -1056,28 +1061,30 @@ export async function buildClicker(text: string, fontOpt: FontOption, p: Clicker
     rect(-p.crossWidth / 2, -p.crossArm / 2, p.crossWidth / 2, p.crossArm / 2),
   ])
   const bossRing = clip([circle(0, 0, p.boss / 2, 48)], cross, ClipperLib.ClipType.ctDifference)
-  const lidParts = [
-    slab(bossRing, c0 - p.socketDepth, c0),
-    slab(lidOutline, c0, top - CLICKER_NAME_POCKET),
-    slab(name.length ? clip(lidOutline, offset(name, DIM_FIT_CLEARANCE), ClipperLib.ClipType.ctDifference) : lidOutline, top - CLICKER_NAME_POCKET, top),
-  ]
-  const lid = mergeGeometries(lidParts)!
-  const nameGeo = name.length ? slab(name, top - CLICKER_NAME_POCKET, top - CLICKER_NAME_POCKET + CLICKER_NAME) : new THREE.BufferGeometry()
+  // Skirt: a closed rim all round the lid, thinned on the inside next to the switch top so the
+  // lid can travel down past it.
+  const sw = p.hole / 2 + CLICKER_SWITCH_CLEAR
+  const legs = clip(
+    lidOutline,
+    union([...offset(lidOutline, -CLICKER_LEG), rect(-sw, -sw, sw, sw)]),
+    ClipperLib.ClipType.ctDifference,
+  )
+  const foot = c0 - p.socketDepth
+  const lid = mergeGeometries([slab(bossRing, foot, c0), slab(legs, foot, c0), slab(lidOutline, c0, top)])!
+  const nameGeo = name.length ? slab(name, top, top + CLICKER_NAME) : new THREE.BufferGeometry()
 
-  // Print-ready copies
-  const flip = new THREE.Matrix4().makeRotationX(Math.PI)
-  const lidPrint = lid.clone().applyMatrix4(flip)
-  lidPrint.computeBoundingBox()
-  lidPrint.translate(0, 0, -lidPrint.boundingBox!.min.z)
-  const namePrint = nameGeo.clone()
-  if (name.length) {
-    namePrint.computeBoundingBox()
-    namePrint.translate(0, 0, -namePrint.boundingBox!.min.z)
-  }
-
+  // Print-ready copies: lid name up with its feet on the bed; combined plate beside the base.
+  const lidPrint = name.length ? mergeGeometries([lid, nameGeo])! : lid.clone()
+  lidPrint.translate(0, 0, -foot)
   housing.computeBoundingBox()
   const hb = housing.boundingBox!
-  const height = (name.length ? top - CLICKER_NAME_POCKET + CLICKER_NAME : top)
+  const lidB = boundsMm(lidOutline)
+  const lidOnPlate = lidPrint.clone()
+  lidOnPlate.translate(0, hb.max.y + CLICKER_PLATE_GAP - lidB.minY, 0)
+  const all = mergeGeometries([housing, lidOnPlate])!
+  lidOnPlate.dispose()
+
+  const height = name.length ? top + CLICKER_NAME : top
   return {
     plate: housing,
     text: name.length ? mergeGeometries([lid, nameGeo])! : lid,
@@ -1085,8 +1092,9 @@ export async function buildClicker(text: string, fontOpt: FontOption, p: Clicker
     width: hb.max.x - hb.min.x,
     length: hb.max.y - hb.min.y,
     height,
-    print: { base: housing, lid: lidPrint, name: namePrint },
+    print: { base: housing, lid: lidPrint, all },
     nameHeight,
+    colorChangeAt: top - foot,
   }
 }
 

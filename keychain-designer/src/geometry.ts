@@ -1098,6 +1098,95 @@ export async function buildClicker(text: string, fontOpt: FontOption, p: Clicker
   }
 }
 
+export interface ClickerV1Model extends KeychainModel {
+  print: { base: THREE.BufferGeometry; lid: THREE.BufferGeometry; name: THREE.BufferGeometry }
+  nameHeight: number
+}
+
+const CLICKER_V1_NAME_POCKET = 0.6 // name pocket depth in the lid
+const CLICKER_V1_NAME = 1.6 // name piece thickness (stands 1 mm proud)
+
+/** Version 1 (kept for comparison): lid printed upside down, name a separate piece glued into a pocket. */
+export async function buildClickerV1(text: string, fontOpt: FontOption, p: ClickerParams = MX_DEFAULTS): Promise<ClickerV1Model | null> {
+  const L = CLICKER_LENGTH
+  const W = CLICKER_WIDTH
+  const body = offset([rect(-L / 2 + CLICKER_RADIUS, -W / 2 + CLICKER_RADIUS, L / 2 - CLICKER_RADIUS, W / 2 - CLICKER_RADIUS)], CLICKER_RADIUS)
+  const lidOutline = offset(body, -(CLICKER_WALL + CLICKER_LID_CLEAR))
+
+  // Housing
+  const P = CLICKER_FLOOR + p.below // plate top
+  const cx = -L / 2 - CLICKER_RING_OUTER + 1.5
+  const ring = clip(
+    [circle(cx, 0, CLICKER_RING_OUTER, 96), rect(cx, -2.5, -L / 2 + 3, 2.5)],
+    [circle(cx, 0, CLICKER_RING_INNER, 96)],
+    ClipperLib.ClipType.ctDifference,
+  )
+  const housing = mergeGeometries([
+    slab(body, 0, CLICKER_FLOOR),
+    slab(clip(body, [square(p.undercut)], ClipperLib.ClipType.ctDifference), CLICKER_FLOOR, P - p.plate),
+    slab(clip(body, [square(p.hole)], ClipperLib.ClipType.ctDifference), P - p.plate, P),
+    slab(clip(body, offset(body, -CLICKER_WALL), ClipperLib.ClipType.ctDifference), P, P + CLICKER_WALL_ABOVE),
+    slab(union(ring), 0, CLICKER_RING_THICK),
+  ])!
+
+  // Name, fitted to the lid face
+  let name: Path[] = []
+  if (text.trim()) {
+    const raw = await textOutline(text.trim(), fontOpt, 10)
+    if (raw.length) {
+      const nb = boundsMm(raw)
+      const lb = boundsMm(lidOutline)
+      const k = Math.min(
+        (lb.maxX - lb.minX - 2 * CLICKER_NAME_MARGIN) / (nb.maxX - nb.minX),
+        (lb.maxY - lb.minY - 2 * CLICKER_NAME_MARGIN) / (nb.maxY - nb.minY),
+      )
+      name = scaleAbout(raw, k, (nb.minX + nb.maxX) / 2, (nb.minY + nb.maxY) / 2)
+    }
+  }
+  const nameHeight = name.length ? boundsMm(name).maxY - boundsMm(name).minY : 0
+
+  // Lid (assembled position: its underside rests on the stem top)
+  const c0 = P + p.stemTop
+  const top = c0 + CLICKER_LID
+  const cross = union([
+    rect(-p.crossArm / 2, -p.crossWidth / 2, p.crossArm / 2, p.crossWidth / 2),
+    rect(-p.crossWidth / 2, -p.crossArm / 2, p.crossWidth / 2, p.crossArm / 2),
+  ])
+  const bossRing = clip([circle(0, 0, p.boss / 2, 48)], cross, ClipperLib.ClipType.ctDifference)
+  const lidParts = [
+    slab(bossRing, c0 - p.socketDepth, c0),
+    slab(lidOutline, c0, top - CLICKER_V1_NAME_POCKET),
+    slab(name.length ? clip(lidOutline, offset(name, DIM_FIT_CLEARANCE), ClipperLib.ClipType.ctDifference) : lidOutline, top - CLICKER_V1_NAME_POCKET, top),
+  ]
+  const lid = mergeGeometries(lidParts)!
+  const nameGeo = name.length ? slab(name, top - CLICKER_V1_NAME_POCKET, top - CLICKER_V1_NAME_POCKET + CLICKER_V1_NAME) : new THREE.BufferGeometry()
+
+  // Print-ready copies
+  const flip = new THREE.Matrix4().makeRotationX(Math.PI)
+  const lidPrint = lid.clone().applyMatrix4(flip)
+  lidPrint.computeBoundingBox()
+  lidPrint.translate(0, 0, -lidPrint.boundingBox!.min.z)
+  const namePrint = nameGeo.clone()
+  if (name.length) {
+    namePrint.computeBoundingBox()
+    namePrint.translate(0, 0, -namePrint.boundingBox!.min.z)
+  }
+
+  housing.computeBoundingBox()
+  const hb = housing.boundingBox!
+  const height = (name.length ? top - CLICKER_V1_NAME_POCKET + CLICKER_V1_NAME : top)
+  return {
+    plate: housing,
+    text: name.length ? mergeGeometries([lid, nameGeo])! : lid,
+    parts: name.length ? [lid, nameGeo] : [lid],
+    width: hb.max.x - hb.min.x,
+    length: hb.max.y - hb.min.y,
+    height,
+    print: { base: housing, lid: lidPrint, name: namePrint },
+    nameHeight,
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Big letter keychain: one chunky initial, fixed size, with the full name raised along its
 // longest straight stroke (found automatically), and the loop at the top of the letter.

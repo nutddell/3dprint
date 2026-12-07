@@ -1124,8 +1124,13 @@ const CLICKER_ART_GAP = 0.7 // mm between the text and the lines
 const CLICKER_ART_MARGIN = 1.2 // mm between the drawing and the lid edge
 
 export type ClickerArtMode = 'outline' | 'asis'
-/** 'inside': text in the biggest open area of the drawing; 'cut': text big in the middle, lines cut away around it. */
-export type ClickerTextPlace = 'inside' | 'cut'
+/**
+ * 'inside': text in the biggest open area of the drawing, as large as fits there.
+ * 'cut': text big in the middle, lines cut away round it.
+ * 'auto': inside when it can be at least CLICKER_AUTO_TEXT tall, else grown to that and lines cut round it.
+ */
+export type ClickerTextPlace = 'auto' | 'inside' | 'cut'
+const CLICKER_AUTO_TEXT = 4.5 // mm
 const CLICKER_CUT_TEXT = 0.42 // 'cut' text height as a share of the lid height
 
 /** Outer contours only (holes filled). */
@@ -1148,7 +1153,7 @@ export async function buildClickerArt(
   text: string,
   fontOpt: FontOption,
   mode: ClickerArtMode,
-  place: ClickerTextPlace = 'inside',
+  place: ClickerTextPlace = 'auto',
   p: ClickerParams = MX_DEFAULTS,
 ): Promise<ClickerArtModel | null> {
   const lid = clickerLid()
@@ -1164,13 +1169,52 @@ export async function buildClickerArt(
 
   let words: Path[] = []
   let textHeight = 0
-  if (text.trim()) {
-    const raw = await textOutline(text.trim(), fontOpt, 10)
-    if (raw.length && place === 'cut') {
-      const nb = boundsMm(raw)
-      const kt = Math.min(((lb.maxY - lb.minY) * CLICKER_CUT_TEXT) / (nb.maxY - nb.minY), ((lb.maxX - lb.minX) * 0.6) / (nb.maxX - nb.minX))
-      words = scaleAbout(raw, kt, (nb.minX + nb.maxX) / 2, (nb.minY + nb.maxY) / 2)
-      textHeight = (nb.maxY - nb.minY) * kt
+  const raw = text.trim() ? await textOutline(text.trim(), fontOpt, 10) : []
+  if (raw.length) {
+    const nb = boundsMm(raw)
+    const nh = nb.maxY - nb.minY
+    const aspect = (nb.maxX - nb.minX) / nh
+    const db = boundsMm(lines)
+    // Biggest the text may be: CLICKER_CUT_TEXT of the lid height, and not wider than 70 % of the drawing.
+    const maxH = Math.min((lb.maxY - lb.minY) * CLICKER_CUT_TEXT, ((db.maxX - db.minX) * 0.7) / aspect)
+    let h: number
+    let cx = (db.minX + db.maxX) / 2
+    let cy = (db.minY + db.maxY) / 2
+    let theta = 0
+    if (place === 'cut') {
+      h = maxH
+    } else {
+      const room = clip(offset(fillHoles(lines), -CLICKER_ART_GAP), offset(lines, CLICKER_ART_GAP), ClipperLib.ClipType.ctDifference)
+      const strip = longestStrip(room, aspect, 15, 0.1, 1)
+      const fit = strip.size * 0.95
+      if (strip.size > 0) {
+        cx = strip.cx
+        cy = strip.cy
+      }
+      if (place === 'inside' || fit >= CLICKER_AUTO_TEXT) {
+        h = fit
+        theta = strip.theta
+      } else {
+        h = Math.min(maxH, CLICKER_AUTO_TEXT) // grow it and cut the lines round it
+      }
+    }
+    if (h > 0) {
+      // Keep the whole word on the lid.
+      const hw = (h * aspect) / 2
+      const hh = h / 2
+      cx = Math.min(Math.max(cx, lb.minX + 1 + hw), lb.maxX - 1 - hw)
+      cy = Math.min(Math.max(cy, lb.minY + 1 + hh), lb.maxY - 1 - hh)
+      const kt = h / nh
+      const c = Math.cos(theta)
+      const sn = Math.sin(theta)
+      const ncx = (nb.minX + nb.maxX) / 2
+      const ncy = (nb.minY + nb.maxY) / 2
+      words = transform(raw, (x, y) => {
+        const u = (x - ncx) * kt
+        const v = (y - ncy) * kt
+        return [cx + u * c - v * sn, cy + u * sn + v * c]
+      })
+      textHeight = h
       // Cut a smoothed region round the whole word (so no line bits stay between letters), then
       // drop slivers and crumbs the cut leaves behind.
       const cutter = offset(offset(words, 2), -(2 - CLICKER_ART_GAP))
@@ -1178,24 +1222,6 @@ export async function buildClickerArt(
       lines = offset(offset(clip(lines, cutter, ClipperLib.ClipType.ctDifference), -0.2), 0.2).filter(
         (q) => Math.abs(ClipperLib.Clipper.Area(q)) >= minArea,
       )
-    } else if (raw.length) {
-      const room = clip(offset(fillHoles(lines), -CLICKER_ART_GAP), offset(lines, CLICKER_ART_GAP), ClipperLib.ClipType.ctDifference)
-      const nb = boundsMm(raw)
-      const nh = nb.maxY - nb.minY
-      const strip = longestStrip(room, (nb.maxX - nb.minX) / nh, 15, 0.1, 1)
-      if (strip.size > 0) {
-        const kt = (strip.size * 0.95) / nh
-        const c = Math.cos(strip.theta)
-        const sn = Math.sin(strip.theta)
-        const ncx = (nb.minX + nb.maxX) / 2
-        const ncy = (nb.minY + nb.maxY) / 2
-        words = transform(raw, (x, y) => {
-          const u = (x - ncx) * kt
-          const v = (y - ncy) * kt
-          return [strip.cx + u * c - v * sn, strip.cy + u * sn + v * c]
-        })
-        textHeight = nh * kt
-      }
     }
   }
   const m = await buildClicker('', fontOpt, p, union([...lines, ...words]))

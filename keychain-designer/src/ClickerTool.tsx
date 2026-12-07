@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
+import { ART_PRESETS, artPresetFile, artPresetUrl } from './clickerArt'
+import { loadImage, traceImage, type LoadedImage } from './imageTrace'
 import { fileStem, saveStl } from './exportStl'
 import { FONTS, type FontOption } from './fonts'
 import {
   buildClicker,
+  buildClickerArt,
   buildClickerV1,
   CLICKER_LENGTH,
   CLICKER_WIDTH,
   MX_DEFAULTS,
   type ClickerModel,
   type ClickerParams,
+  type ClickerTextPlace,
   type ClickerV1Model,
 } from './geometry'
 import { ColorField, PreviewCard } from './shared'
@@ -17,7 +21,22 @@ import { FontPicker } from './FontPicker'
 const MAX_CHARS = 12
 const SETTINGS_KEY = 'clicker-switch'
 const VERSION_KEY = 'clicker-version'
-type Version = 'v1' | 'v2'
+type Version = 'v1' | 'v2' | 'v3'
+const ART_MAX_CHARS = 6
+
+type ArtSource = { kind: 'preset'; id: string } | { kind: 'upload'; img: LoadedImage }
+
+// Traced outlines of the ready-made pictures, made once per page load.
+const presetTraces = new Map<string, Promise<ReturnType<typeof traceImage>>>()
+function tracePreset(id: string) {
+  let t = presetTraces.get(id)
+  if (!t) {
+    const preset = ART_PRESETS.find((a) => a.id === id)!
+    t = loadImage(artPresetFile(preset)).then((img) => traceImage(img, false, 0.4, 40))
+    presetTraces.set(id, t)
+  }
+  return t
+}
 
 const FIELDS: { key: keyof ClickerParams; label: string; hint: string }[] = [
   { key: 'hole', label: 'รูเพลท (ด้าน)', hint: 'MX = 14.0' },
@@ -51,7 +70,8 @@ export default function ClickerTool({ dark }: { dark: boolean }) {
   const [exploded, setExploded] = useState(false)
   const [version, setVersion] = useState<Version>(() => {
     try {
-      return localStorage.getItem(VERSION_KEY) === 'v1' ? 'v1' : 'v2'
+      const v = localStorage.getItem(VERSION_KEY)
+      return v === 'v1' || v === 'v3' ? v : 'v2'
     } catch {
       return 'v2'
     }
@@ -59,7 +79,26 @@ export default function ClickerTool({ dark }: { dark: boolean }) {
   const [model, setModel] = useState<ClickerModel | ClickerV1Model | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [art, setArt] = useState<ArtSource>({ kind: 'preset', id: 'car' })
+  const [artText, setArtText] = useState('EV')
+  const [place, setPlace] = useState<ClickerTextPlace>('auto')
+  const [uploadIsLines, setUploadIsLines] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
   const buildId = useRef(0)
+
+  const openFile = async (file: File | undefined) => {
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      setError('กรุณาเลือกไฟล์รูป (PNG, JPG, WEBP หรือ SVG)')
+      return
+    }
+    try {
+      setArt({ kind: 'upload', img: await loadImage(file) })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'เปิดไฟล์รูปไม่สำเร็จ')
+    }
+  }
 
   useEffect(() => {
     try {
@@ -82,10 +121,21 @@ export default function ClickerTool({ dark }: { dark: boolean }) {
     const t = setTimeout(async () => {
       setBusy(true)
       try {
-        const m = version === 'v1' ? await buildClickerV1(text, font, params) : await buildClicker(text, font, params)
+        let m: ClickerModel | ClickerV1Model | null
+        let msg = ''
+        if (version === 'v3') {
+          const traced = art.kind === 'preset' ? await tracePreset(art.id) : traceImage(art.img, art.img.darkBackground, 0.4, 40)
+          const mode = art.kind === 'preset' ? ART_PRESETS.find((a) => a.id === art.id)!.mode : uploadIsLines ? 'asis' : 'outline'
+          m = traced ? await buildClickerArt(traced.paths, artText, font, mode, place, params) : null
+          if (!m) msg = 'ไม่พบลายในรูป ลองใช้รูปที่ลายเข้มบนพื้นขาว หรือ PNG พื้นใส'
+          else if (artText.trim() && 'textHeight' in m && (m.textHeight as number) < 2)
+            msg = 'ตัวอักษรเล็กมาก (ต่ำกว่า 2 mm) อาจพิมพ์ไม่ชัด ลองเลือก "อัตโนมัติ" หรือ "ตัวใหญ่ ตัดเส้น"'
+        } else {
+          m = version === 'v1' ? await buildClickerV1(text, font, params) : await buildClicker(text, font, params)
+        }
         if (id !== buildId.current) return
         setModel(m)
-        setError('')
+        setError(msg)
       } catch (e) {
         if (id === buildId.current) setError(e instanceof Error ? e.message : 'สร้างโมเดลไม่สำเร็จ')
       } finally {
@@ -93,10 +143,10 @@ export default function ClickerTool({ dark }: { dark: boolean }) {
       }
     }, 150)
     return () => clearTimeout(t)
-  }, [text, font, params, version])
+  }, [text, font, params, version, art, artText, place, uploadIsLines])
 
   const off = !model || busy
-  const stem = fileStem(text ? `clicker-${text}` : 'clicker')
+  const stem = version === 'v3' ? fileStem(`clicker-art-${art.kind === 'preset' ? art.id : 'pic'}-${artText}`) : fileStem(text ? `clicker-${text}` : 'clicker')
   const hasName = !!model && model.nameHeight > 0
   const v2 = model && 'colorChangeAt' in model ? model : null
   const v1 = model && !('colorChangeAt' in model) ? model : null
@@ -110,7 +160,7 @@ export default function ClickerTool({ dark }: { dark: boolean }) {
         partColors={[bodyColor, nameColor]}
         plateColor={bodyColor}
         dark={dark}
-        emptyText="พิมพ์ชื่อเพื่อดูตัวอย่าง"
+        emptyText={version === 'v3' ? 'เลือกรูปเพื่อดูตัวอย่าง' : 'พิมพ์ชื่อเพื่อดูตัวอย่าง'}
         explode={{ on: exploded, onToggle: () => setExploded(!exploded) }}
       />
 
@@ -119,14 +169,107 @@ export default function ClickerTool({ dark }: { dark: boolean }) {
           <label>รุ่น</label>
           <div className="segmented" role="group" aria-label="รุ่น">
             <button className={version === 'v2' ? 'selected' : ''} aria-pressed={version === 'v2'} onClick={() => setVersion('v2')}>
-              v2 · ฝาหงาย ชื่อติดฝา
+              v2 · ชื่อติดฝา
+            </button>
+            <button className={version === 'v3' ? 'selected' : ''} aria-pressed={version === 'v3'} onClick={() => setVersion('v3')}>
+              v3 · รูป+ตัวอักษร
             </button>
             <button className={version === 'v1' ? 'selected' : ''} aria-pressed={version === 'v1'} onClick={() => setVersion('v1')}>
-              v1 · แบบเดิม (ชื่อแยกชิ้น)
+              v1 · แบบเดิม
             </button>
           </div>
         </div>
 
+        {version === 'v3' ? (
+          <>
+            <div className="field">
+              <label>รูป (กดเลือก หรืออัปโหลดเอง)</label>
+              <div className="art-grid">
+                {ART_PRESETS.map((a) => (
+                  <button
+                    key={a.id}
+                    className={`art-btn ${art.kind === 'preset' && art.id === a.id ? 'selected' : ''}`}
+                    aria-pressed={art.kind === 'preset' && art.id === a.id}
+                    title={a.name}
+                    onClick={() => setArt({ kind: 'preset', id: a.id })}
+                  >
+                    <img src={artPresetUrl(a)} alt="" />
+                    <span>{a.name}</span>
+                  </button>
+                ))}
+              </div>
+              <div
+                className={`dropzone small ${dragging ? 'over' : ''} ${art.kind === 'upload' ? 'has' : ''}`}
+                onClick={() => fileRef.current?.click()}
+                onDragOver={(e) => {
+                  e.preventDefault()
+                  setDragging(true)
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  setDragging(false)
+                  openFile(e.dataTransfer.files[0])
+                }}
+              >
+                {art.kind === 'upload' ? (
+                  <span className="dz-name">🖼️ {art.img.name} · คลิกเพื่อเปลี่ยนรูป</span>
+                ) : (
+                  <span>🖼️ อัปโหลดรูปเอง (คลิกหรือลากมาวาง)</span>
+                )}
+              </div>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                hidden
+                onChange={(e) => {
+                  openFile(e.target.files?.[0])
+                  e.target.value = ''
+                }}
+              />
+              {art.kind === 'upload' && (
+                <label className="check">
+                  <input type="checkbox" checked={uploadIsLines} onChange={(e) => setUploadIsLines(e.target.checked)} />
+                  รูปนี้เป็นลายเส้นอยู่แล้ว (ใช้เส้นตามรูป ไม่ต้องแปลง)
+                </label>
+              )}
+              <div className="sub">
+                รูปจะถูกแปลงเป็นลายเส้นให้อัตโนมัติ · ใช้รูปไอคอน/รูปเงาสีเข้มบนพื้นขาว หรือ PNG พื้นใส ได้ผลดีที่สุด (ฝากว้างแค่ 36 × 17 mm
+                รายละเอียดเล็กๆ จะหาย)
+              </div>
+            </div>
+
+            <div className="field">
+              <label htmlFor="clk-art-text">ตัวอักษรในรูป</label>
+              <input
+                id="clk-art-text"
+                className="text-input"
+                value={artText}
+                maxLength={ART_MAX_CHARS}
+                placeholder="เช่น EV"
+                onChange={(e) => setArtText(e.target.value)}
+              />
+              <div className="segmented" role="group" aria-label="วางตัวอักษร">
+                <button className={place === 'auto' ? 'selected' : ''} aria-pressed={place === 'auto'} onClick={() => setPlace('auto')}>
+                  อัตโนมัติ
+                </button>
+                <button className={place === 'inside' ? 'selected' : ''} aria-pressed={place === 'inside'} onClick={() => setPlace('inside')}>
+                  ในช่องว่าง
+                </button>
+                <button className={place === 'cut' ? 'selected' : ''} aria-pressed={place === 'cut'} onClick={() => setPlace('cut')}>
+                  ตัวใหญ่ ตัดเส้น
+                </button>
+              </div>
+              <div className="sub">
+                {Array.from(artText).length}/{ART_MAX_CHARS} ตัวอักษร · เว้นว่างได้ถ้าอยากได้รูปอย่างเดียว · อัตโนมัติ: ใส่ในช่องว่างของรูป
+                ถ้าเล็กเกินจะขยายเป็น 4.5 mm แล้วตัดเส้นที่ทับออก
+                {model && 'textHeight' in model && (model.textHeight as number) > 0 && ` · ตัวอักษรสูง ~${(model.textHeight as number).toFixed(1)} mm`}
+              </div>
+              {error && <div className="error">{error}</div>}
+            </div>
+          </>
+        ) : (
         <div className="field">
           <label htmlFor="clk-text">ชื่อบนฝา</label>
           <input id="clk-text" className="text-input" value={text} maxLength={MAX_CHARS} placeholder="พิมพ์ชื่อ" onChange={(e) => setText(e.target.value)} />
@@ -136,6 +279,7 @@ export default function ClickerTool({ dark }: { dark: boolean }) {
           </div>
           {error && <div className="error">{error}</div>}
         </div>
+        )}
 
         <div className="field">
           <label>ฟอนต์</label>
@@ -143,9 +287,9 @@ export default function ClickerTool({ dark }: { dark: boolean }) {
         </div>
 
         <ColorField label="สีตัวเรือนและฝา" value={bodyColor} onChange={setBodyColor} />
-        <ColorField label="สีชื่อ" value={nameColor} onChange={setNameColor} />
+        <ColorField label={version === 'v3' ? 'สีลายและตัวอักษร' : 'สีชื่อ'} value={nameColor} onChange={setNameColor} />
 
-        {version === 'v2' ? (
+        {version !== 'v1' ? (
           <div className="field download">
             <label>ดาวน์โหลดไฟล์ STL</label>
             <div className="download-grid">
@@ -155,7 +299,7 @@ export default function ClickerTool({ dark }: { dark: boolean }) {
               </button>
               <button className="dl-btn" disabled={off || !v2} onClick={() => v2 && saveStl(v2.print.lid, `${stem}-cap.stl`)}>
                 <span className="dl-dot" style={{ background: nameColor }} />
-                ฝา (พร้อมชื่อ)
+                {version === 'v3' ? 'ฝา (พร้อมลาย)' : 'ฝา (พร้อมชื่อ)'}
               </button>
               <button className="dl-btn primary" disabled={off || !v2} onClick={() => v2 && saveStl(v2.print.all, `${stem}-all.stl`)}>
                 <span className="dl-dot" style={{ background: bodyColor }} />
@@ -166,7 +310,7 @@ export default function ClickerTool({ dark }: { dark: boolean }) {
               ไฟล์วางตามท่าพิมพ์แล้ว ไม่ต้องใช้ support: ฐานตั้งตามปกติ, ฝาหงายชื่อขึ้น (ขอบรอบฝากับแกนกากบาทวางบนฐานพิมพ์)
               {hasName && v2 && (
                 <>
-                  {' '}· ชื่อสีอื่น: ตั้งเปลี่ยนสีเส้นที่ความสูง <b>{v2.colorChangeAt.toFixed(1)} mm</b> (ผิวบนของฝา)
+                  {' '}· {version === 'v3' ? 'ลายสีอื่น' : 'ชื่อสีอื่น'}: ตั้งเปลี่ยนสีเส้นที่ความสูง <b>{v2.colorChangeAt.toFixed(1)} mm</b> (ผิวบนของฝา)
                 </>
               )}
               {' '}· ประกอบ: กดสวิตช์ลงรูเพลทจนคลิปล็อก แล้วเสียบฝาลงบนก้านกากบาท

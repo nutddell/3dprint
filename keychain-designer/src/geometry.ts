@@ -981,7 +981,8 @@ export const CLICKER_WIDTH = 21 // mm
 const CLICKER_RADIUS = 6
 const CLICKER_FLOOR = 1.2
 const CLICKER_WALL = 1.6 // wall around the lid
-const CLICKER_WALL_ABOVE = 6 // wall height above the plate
+const CLICKER_WALL_ABOVE = 6 // wall height above the plate (v1)
+const CLICKER_SKIRT_OVERLAP = 3 // v2: the wall rises this far above the lid skirt's bottom edge at rest
 const CLICKER_LID_CLEAR = 0.4 // gap between lid and wall
 const CLICKER_LID = 3 // lid plate thickness
 const CLICKER_NAME = 1.2 // name raised on the lid
@@ -1021,8 +1022,9 @@ export async function buildClicker(text: string, fontOpt: FontOption, p: Clicker
   const body = offset([rect(-L / 2 + CLICKER_RADIUS, -W / 2 + CLICKER_RADIUS, L / 2 - CLICKER_RADIUS, W / 2 - CLICKER_RADIUS)], CLICKER_RADIUS)
   const lidOutline = offset(body, -(CLICKER_WALL + CLICKER_LID_CLEAR))
 
-  // Housing
+  // Housing: the wall comes up past the lid skirt's bottom edge so no gap shows.
   const P = CLICKER_FLOOR + p.below // plate top
+  const wallAbove = Math.max(CLICKER_WALL_ABOVE, p.stemTop - p.socketDepth + CLICKER_SKIRT_OVERLAP)
   const cx = -L / 2 - CLICKER_RING_OUTER + 1.5
   const ring = clip(
     [circle(cx, 0, CLICKER_RING_OUTER, 96), rect(cx, -2.5, -L / 2 + 3, 2.5)],
@@ -1033,7 +1035,7 @@ export async function buildClicker(text: string, fontOpt: FontOption, p: Clicker
     slab(body, 0, CLICKER_FLOOR),
     slab(clip(body, [square(p.undercut)], ClipperLib.ClipType.ctDifference), CLICKER_FLOOR, P - p.plate),
     slab(clip(body, [square(p.hole)], ClipperLib.ClipType.ctDifference), P - p.plate, P),
-    slab(clip(body, offset(body, -CLICKER_WALL), ClipperLib.ClipType.ctDifference), P, P + CLICKER_WALL_ABOVE),
+    slab(clip(body, offset(body, -CLICKER_WALL), ClipperLib.ClipType.ctDifference), P, P + wallAbove),
     slab(union(ring), 0, CLICKER_RING_THICK),
   ])!
 

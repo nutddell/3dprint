@@ -1016,11 +1016,27 @@ function square(side: number): Path {
   return rect(-side / 2, -side / 2, side / 2, side / 2)
 }
 
-export async function buildClicker(text: string, fontOpt: FontOption, p: ClickerParams = MX_DEFAULTS): Promise<ClickerModel | null> {
+function clickerBody(): Path[] {
   const L = CLICKER_LENGTH
   const W = CLICKER_WIDTH
-  const body = offset([rect(-L / 2 + CLICKER_RADIUS, -W / 2 + CLICKER_RADIUS, L / 2 - CLICKER_RADIUS, W / 2 - CLICKER_RADIUS)], CLICKER_RADIUS)
-  const lidOutline = offset(body, -(CLICKER_WALL + CLICKER_LID_CLEAR))
+  return offset([rect(-L / 2 + CLICKER_RADIUS, -W / 2 + CLICKER_RADIUS, L / 2 - CLICKER_RADIUS, W / 2 - CLICKER_RADIUS)], CLICKER_RADIUS)
+}
+
+const clickerLid = () => offset(clickerBody(), -(CLICKER_WALL + CLICKER_LID_CLEAR))
+
+/**
+ * v2 clicker. The lid carries `text` fitted to its face, or `design` (raised paths already
+ * placed on the lid, e.g. from buildClickerArt) when given.
+ */
+export async function buildClicker(
+  text: string,
+  fontOpt: FontOption,
+  p: ClickerParams = MX_DEFAULTS,
+  design?: Path[],
+): Promise<ClickerModel | null> {
+  const L = CLICKER_LENGTH
+  const body = clickerBody()
+  const lidOutline = clickerLid()
 
   // Housing: the wall comes up past the lid skirt's bottom edge so no gap shows.
   const P = CLICKER_FLOOR + p.below // plate top
@@ -1040,8 +1056,8 @@ export async function buildClicker(text: string, fontOpt: FontOption, p: Clicker
   ])!
 
   // Name, fitted to the lid face
-  let name: Path[] = []
-  if (text.trim()) {
+  let name: Path[] = design ?? []
+  if (!design && text.trim()) {
     const raw = await textOutline(text.trim(), fontOpt, 10)
     if (raw.length) {
       const nb = boundsMm(raw)
@@ -1098,6 +1114,92 @@ export async function buildClicker(text: string, fontOpt: FontOption, p: Clicker
     nameHeight,
     colorChangeAt: top - foot,
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Clicker v3: a line drawing (traced from a picture) on the lid, with short text set inside it.
+
+export const CLICKER_ART_LINE = 0.9 // mm line width when a solid picture is turned into lines
+const CLICKER_ART_GAP = 0.7 // mm between the text and the lines
+const CLICKER_ART_MARGIN = 1.2 // mm between the drawing and the lid edge
+
+export type ClickerArtMode = 'outline' | 'asis'
+/** 'inside': text in the biggest open area of the drawing; 'cut': text big in the middle, lines cut away around it. */
+export type ClickerTextPlace = 'inside' | 'cut'
+const CLICKER_CUT_TEXT = 0.42 // 'cut' text height as a share of the lid height
+
+/** Outer contours only (holes filled). */
+function fillHoles(paths: Path[]): Path[] {
+  return union(paths.filter((q) => ClipperLib.Clipper.Orientation(q)))
+}
+
+export interface ClickerArtModel extends ClickerModel {
+  /** Text height on the lid, mm (0 when it did not fit). */
+  textHeight: number
+}
+
+/**
+ * `traced`: picture outlines in mm (any scale). 'outline' turns solid areas into lines of
+ * CLICKER_ART_LINE; 'asis' keeps the picture's own strokes. The text goes into the biggest
+ * open area inside the drawing, as large as fits.
+ */
+export async function buildClickerArt(
+  traced: Path[],
+  text: string,
+  fontOpt: FontOption,
+  mode: ClickerArtMode,
+  place: ClickerTextPlace = 'inside',
+  p: ClickerParams = MX_DEFAULTS,
+): Promise<ClickerArtModel | null> {
+  const lid = clickerLid()
+  const lb = boundsMm(lid)
+  const tb = boundsMm(traced)
+  const k = Math.min(
+    (lb.maxX - lb.minX - 2 * CLICKER_ART_MARGIN) / (tb.maxX - tb.minX),
+    (lb.maxY - lb.minY - 2 * CLICKER_ART_MARGIN) / (tb.maxY - tb.minY),
+  )
+  const fitted = union(scaleAbout(traced, k, (tb.minX + tb.maxX) / 2, (tb.minY + tb.maxY) / 2))
+  let lines = mode === 'outline' ? clip(fitted, offset(fitted, -CLICKER_ART_LINE), ClipperLib.ClipType.ctDifference) : fitted
+  if (!lines.length) return null
+
+  let words: Path[] = []
+  let textHeight = 0
+  if (text.trim()) {
+    const raw = await textOutline(text.trim(), fontOpt, 10)
+    if (raw.length && place === 'cut') {
+      const nb = boundsMm(raw)
+      const kt = Math.min(((lb.maxY - lb.minY) * CLICKER_CUT_TEXT) / (nb.maxY - nb.minY), ((lb.maxX - lb.minX) * 0.6) / (nb.maxX - nb.minX))
+      words = scaleAbout(raw, kt, (nb.minX + nb.maxX) / 2, (nb.minY + nb.maxY) / 2)
+      textHeight = (nb.maxY - nb.minY) * kt
+      // Cut a smoothed region round the whole word (so no line bits stay between letters), then
+      // drop slivers and crumbs the cut leaves behind.
+      const cutter = offset(offset(words, 2), -(2 - CLICKER_ART_GAP))
+      const minArea = 1.5 * S * S
+      lines = offset(offset(clip(lines, cutter, ClipperLib.ClipType.ctDifference), -0.2), 0.2).filter(
+        (q) => Math.abs(ClipperLib.Clipper.Area(q)) >= minArea,
+      )
+    } else if (raw.length) {
+      const room = clip(offset(fillHoles(lines), -CLICKER_ART_GAP), offset(lines, CLICKER_ART_GAP), ClipperLib.ClipType.ctDifference)
+      const nb = boundsMm(raw)
+      const nh = nb.maxY - nb.minY
+      const strip = longestStrip(room, (nb.maxX - nb.minX) / nh, 15, 0.1, 1)
+      if (strip.size > 0) {
+        const kt = (strip.size * 0.95) / nh
+        const c = Math.cos(strip.theta)
+        const sn = Math.sin(strip.theta)
+        const ncx = (nb.minX + nb.maxX) / 2
+        const ncy = (nb.minY + nb.maxY) / 2
+        words = transform(raw, (x, y) => {
+          const u = (x - ncx) * kt
+          const v = (y - ncy) * kt
+          return [strip.cx + u * c - v * sn, strip.cy + u * sn + v * c]
+        })
+        textHeight = nh * kt
+      }
+    }
+  }
+  const m = await buildClicker('', fontOpt, p, union([...lines, ...words]))
+  return m ? { ...m, textHeight } : null
 }
 
 export interface ClickerV1Model extends KeychainModel {
@@ -1204,9 +1306,9 @@ const BIG_PX = 0.5 // mm raster step for the stroke search
  * tries every direction (text never upside down) and every band height, returns the band
  * centre, direction and the text height that fits best.
  */
-function longestStrip(shape: Path[], aspect: number) {
+function longestStrip(shape: Path[], aspect: number, maxDeg = 90, px = BIG_PX, minMm = 3) {
   let best = { size: 0, theta: 0, cx: 0, cy: 0 }
-  for (let deg = -90; deg <= 90; deg += 5) {
+  for (let deg = -maxDeg; deg <= maxDeg; deg += 5) {
     const t = (deg * Math.PI) / 180
     const c = Math.cos(t)
     const s = Math.sin(t)
@@ -1223,12 +1325,12 @@ function longestStrip(shape: Path[], aspect: number) {
         minY = Math.min(minY, q.y)
         maxY = Math.max(maxY, q.y)
       }
-    const cols = Math.ceil((maxX - minX) / BIG_PX) + 1
-    const rows = Math.ceil((maxY - minY) / BIG_PX) + 1
+    const cols = Math.ceil((maxX - minX) / px) + 1
+    const rows = Math.ceil((maxY - minY) / px) + 1
     // Scanline fill (even-odd) of the rotated shape.
     const inside = new Uint8Array(cols * rows)
     for (let r = 0; r < rows; r++) {
-      const y = minY + (r + 0.5) * BIG_PX
+      const y = minY + (r + 0.5) * px
       const xs: number[] = []
       for (const p of rot)
         for (let i = 0; i < p.length; i++) {
@@ -1238,8 +1340,8 @@ function longestStrip(shape: Path[], aspect: number) {
         }
       xs.sort((u, v) => u - v)
       for (let k = 0; k + 1 < xs.length; k += 2) {
-        const c0 = Math.max(0, Math.ceil((xs[k] - minX) / BIG_PX - 0.5))
-        const c1 = Math.min(cols - 1, Math.floor((xs[k + 1] - minX) / BIG_PX - 0.5))
+        const c0 = Math.max(0, Math.ceil((xs[k] - minX) / px - 0.5))
+        const c1 = Math.min(cols - 1, Math.floor((xs[k + 1] - minX) / px - 0.5))
         for (let col = c0; col <= c1; col++) inside[r * cols + col] = 1
       }
     }
@@ -1247,7 +1349,7 @@ function longestStrip(shape: Path[], aspect: number) {
     const run = new Uint16Array(cols * rows)
     for (let r = rows - 1; r >= 0; r--)
       for (let col = 0; col < cols; col++) run[r * cols + col] = inside[r * cols + col] ? 1 + (r + 1 < rows ? run[(r + 1) * cols + col] : 0) : 0
-    for (let hPx = 6; hPx <= rows; hPx += 2) {
+    for (let hPx = Math.max(2, Math.round(minMm / px)); hPx <= rows; hPx += 2) {
       for (let r = 0; r + hPx <= rows; r++) {
         let len = 0
         for (let col = 0; col <= cols; col++) {
@@ -1256,12 +1358,12 @@ function longestStrip(shape: Path[], aspect: number) {
             continue
           }
           if (len > 0) {
-            const h = hPx * BIG_PX
-            const w = len * BIG_PX
+            const h = hPx * px
+            const w = len * px
             const size = Math.min(h, w / aspect) // text height that fits this band
             if (size > best.size) {
-              const bx = minX + (col - len / 2) * BIG_PX
-              const by = minY + (r + hPx / 2) * BIG_PX
+              const bx = minX + (col - len / 2) * px
+              const by = minY + (r + hPx / 2) * px
               best = { size, theta: t, cx: bx * c - by * s, cy: bx * s + by * c }
             }
           }

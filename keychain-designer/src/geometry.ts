@@ -1643,18 +1643,28 @@ const HSIGN_BORDER_INSET = 4 // edge → border line
 const HSIGN_BORDER = 2 // border line width
 const HSIGN_PAD = 5 // border line → text
 const HSIGN_TEXT_MAX = 0.8 // text height as a share of the space inside the border
+export const HSIGN_MAX_LINES = 2
+const HSIGN_LINE_GAP = 0.3 // between lines, share of the line height
 const HSIGN_FIT = 0.3 // slot clearance per side
 const HSIGN_BASE_DEPTH = 40
 const HSIGN_BASE_HEIGHT = 12
 const HSIGN_BASE_FLOOR = 4
 const HSIGN_BASE_CHAMFER = 3
+const HSIGN_SLOT_FRONT = -6 // slot front edge at the floor, mm from the base centre (front is −depth/2)
 
 export type HouseSignStyle = 'flat' | 'stand'
 
 export interface HouseSignModel extends KeychainModel {
   /** Print-ready plate (back on the bed) and raised design. */
-  print: { plate: THREE.BufferGeometry; design: THREE.BufferGeometry }
-  /** Desk base (stand style), print-ready, and where the plate sits in it. */
+  print: {
+    plate: THREE.BufferGeometry
+    design: THREE.BufferGeometry
+    /** Plate + design in one file. */
+    sign: THREE.BufferGeometry
+    /** Stand style: sign and base side by side on one plate. */
+    all?: THREE.BufferGeometry
+  }
+  /** Desk base (stand style), print-ready. */
   base?: THREE.BufferGeometry
   textHeight: number
   /** Plate height hidden in the base slot (stand style), mm along the plate. */
@@ -1693,19 +1703,34 @@ export async function buildHouseSign(text: string, fontOpt: FontOption, style: H
   const innerB = offset(outerB, -HSIGN_BORDER)
   const border = clip(outerB, innerB, ClipperLib.ClipType.ctDifference)
 
-  // Number, as large as fits inside the border, centred.
+  // Text (1–2 lines), as large as fits inside the border, each line centred.
   let words: Path[] = []
   let textHeight = 0
-  if (text.trim()) {
-    const raw = await textOutline(text.trim(), fontOpt, 10)
-    if (raw.length) {
-      const nb = boundsMm(raw)
-      const ib = boundsMm(offset(innerB, -HSIGN_PAD))
-      const k = Math.min(((ib.maxY - ib.minY) * HSIGN_TEXT_MAX) / (nb.maxY - nb.minY), (ib.maxX - ib.minX) / (nb.maxX - nb.minX))
-      const cy = (ib.minY + ib.maxY) / 2
-      words = transform(raw, (x, y) => [(x - (nb.minX + nb.maxX) / 2) * k, cy + (y - (nb.minY + nb.maxY) / 2) * k])
-      textHeight = (nb.maxY - nb.minY) * k
-    }
+  const lines = text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, HSIGN_MAX_LINES)
+  const outs = (await Promise.all(lines.map((l) => textOutline(l, fontOpt, 10)))).filter((o) => o.length)
+  if (outs.length) {
+    const bs = outs.map(boundsMm)
+    const lh = Math.max(...bs.map((b) => b.maxY - b.minY))
+    const gap = lh * HSIGN_LINE_GAP
+    // Stack lines top-down, each centred on x = 0, in font units.
+    let y = 0
+    const stacked: Path[] = []
+    outs.forEach((o, i) => {
+      const b = bs[i]
+      const dy = y - b.maxY
+      stacked.push(...transform(o, (x, yy) => [x - (b.minX + b.maxX) / 2, yy + dy]))
+      y -= b.maxY - b.minY + gap
+    })
+    const nb = boundsMm(stacked)
+    const ib = boundsMm(offset(innerB, -HSIGN_PAD))
+    const k = Math.min(((ib.maxY - ib.minY) * HSIGN_TEXT_MAX) / (nb.maxY - nb.minY), (ib.maxX - ib.minX) / (nb.maxX - nb.minX))
+    const cy = (ib.minY + ib.maxY) / 2
+    words = transform(stacked, (x, yy) => [x * k, cy + (yy - (nb.minY + nb.maxY) / 2) * k])
+    textHeight = Math.max(...bs.map((b) => b.maxY - b.minY)) * k
   }
 
   // Plate, lying on its back (front = +Z). Stand style: bevel the bottom edge so it sits flat
@@ -1727,7 +1752,7 @@ export async function buildHouseSign(text: string, fontOpt: FontOption, style: H
     const F = HSIGN_BASE_FLOOR
     const c = HSIGN_BASE_CHAMFER
     const w = (T + 2 * HSIGN_FIT) / Math.cos((HSIGN_TILT * Math.PI) / 180) // slot width, horizontal
-    const s0 = -6 // slot front edge at the floor (front of the base is −D/2)
+    const s0 = HSIGN_SLOT_FRONT
     const lean = (BH - F) * tan
     const profile: [number, number][] = [
       [-D / 2, 0],
@@ -1744,14 +1769,29 @@ export async function buildHouseSign(text: string, fontOpt: FontOption, style: H
     base = prismX(profile, -L / 2, L / 2)
   }
 
-  plate.computeBoundingBox()
+  // Preview: flat lies as printed; stand is shown leaning in its base.
+  let view = { plate, text: design }
+  let all: THREE.BufferGeometry | undefined
+  if (base) {
+    const upright = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1) // (x, y, z) → (x, −z, y)
+    const pose = new THREE.Matrix4().makeRotationX((-HSIGN_TILT * Math.PI) / 180).multiply(upright)
+    const corner = new THREE.Vector3(0, bottom, T).applyMatrix4(pose) // bevel's front edge
+    pose.premultiply(new THREE.Matrix4().makeTranslation(-corner.x, HSIGN_SLOT_FRONT + HSIGN_FIT - corner.y, HSIGN_BASE_FLOOR - corner.z))
+    view = { plate: mergeGeometries([plate.clone().applyMatrix4(pose), base])!, text: design.clone().applyMatrix4(pose) }
+    const basePlaced = base.clone().translate(0, -(H / 2 + 8 + HSIGN_BASE_DEPTH / 2), 0)
+    all = mergeGeometries([plate, design, basePlaced])!
+    basePlaced.dispose()
+  }
+  view.plate.computeBoundingBox()
+  const vb = view.plate.boundingBox!
+  view.text.computeBoundingBox()
   return {
-    plate,
-    text: design,
-    width: L,
-    length: H,
-    height: T + HSIGN_RAISE,
-    print: { plate, design },
+    plate: view.plate,
+    text: view.text,
+    width: vb.max.x - vb.min.x,
+    length: vb.max.y - vb.min.y,
+    height: Math.max(vb.max.z, view.text.boundingBox!.max.z) - vb.min.z,
+    print: { plate, design, sign: mergeGeometries([plate, design])!, all },
     base,
     textHeight,
     hidden,

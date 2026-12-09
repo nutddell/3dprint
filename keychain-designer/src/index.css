@@ -114,7 +114,7 @@ button { font: inherit; color: inherit; }
 /* ---- Tool tabs ---- */
 .tools {
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 16px;
 }
@@ -414,3 +414,5 @@ textarea.text-input { resize: vertical; line-height: 1.5; font-family: inherit; 
 .art-btn.selected { border-color: var(--brand-600); background: var(--brand-100); box-shadow: 0 0 0 2px var(--brand-500) inset; }
 .dropzone.small { min-height: 0; padding: 12px; flex-direction: row; font-size: 14px; }
 .dropzone.small.has { border-style: solid; border-color: var(--brand-500); }
+
+textarea.text-input { resize: vertical; font-family: inherit; line-height: 1.4; }

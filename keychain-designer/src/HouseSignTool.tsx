@@ -109,35 +109,22 @@ export default function HouseSignTool({ dark }: { dark: boolean }) {
         <div className="field download">
           <label>ดาวน์โหลดไฟล์ STL</label>
           <div className="download-grid">
-            <button className="dl-btn" disabled={off} onClick={() => model && saveStl(model.print.sign, `${stem}-sign.stl`)}>
+            <button className="dl-btn primary" disabled={off} onClick={() => model && saveStl(model.print.sign, `${stem}-sign.stl`)}>
               <span className="dl-dot" style={{ background: inkColor }} />
-              ป้าย (พร้อมตัวอักษร)
+              ป้าย
             </button>
             {style === 'stand' && (
-              <button className="dl-btn" disabled={off || !model?.base} onClick={() => model?.base && saveStl(model.base, `${stem}-stand.stl`)}>
+              <button className="dl-btn" disabled={off || !model?.base} onClick={() => model?.base && saveStl(model.base, 'nameplate-stand.stl')}>
                 <span className="dl-dot" style={{ background: plateColor }} />
                 ฐานตั้งโต๊ะ
               </button>
             )}
-            {style === 'stand' && (
-              <button className="dl-btn primary" disabled={off || !model?.print.all} onClick={() => model?.print.all && saveStl(model.print.all, `${stem}-all.stl`)}>
-                <span className="dl-dot" style={{ background: plateColor }} />
-                ทั้งหมด (ป้าย + ฐาน)
-              </button>
-            )}
-            <button className="dl-btn" disabled={off} onClick={() => model && saveStl(model.print.plate, `${stem}-plate.stl`)}>
-              <span className="dl-dot" style={{ background: plateColor }} />
-              แผ่นป้ายอย่างเดียว
-            </button>
-            <button className="dl-btn" disabled={off} onClick={() => model && saveStl(model.print.design, `${stem}-text.stl`)}>
-              <span className="dl-dot" style={{ background: inkColor }} />
-              ตัวอักษร + ขอบอย่างเดียว
-            </button>
           </div>
           <div className="sub">
-            ไฟล์วางตามท่าพิมพ์แล้ว ไม่ต้องใช้ support: ป้ายนอนหงาย{style === 'stand' && ', ฐานวางราบ'} · เครื่องหัวเดียว: ตั้งเปลี่ยนสีเส้นที่ความสูง{' '}
-            <b>{HSIGN_THICK} mm</b> · เครื่องหลายสี (AMS): โหลด "แผ่นป้าย" กับ "ตัวอักษร + ขอบ" พร้อมกันเป็นชิ้นเดียว แล้วกำหนดสีแยก
-            {style === 'stand' && ' · ประกอบ: เสียบป้ายลงร่องฐานให้ขอบที่ตัดเอียงวางราบ (หยอดกาวกันหลุดได้)'}
+            ป้ายกับตัวอักษรเป็นชิ้นเดียวกัน พิมพ์นอนหงาย ไม่ต้องใช้ support · ตัวอักษรและเส้นขอบสีอื่น: ตั้งเปลี่ยนสีเส้นที่ความสูง{' '}
+            <b>{HSIGN_THICK} mm</b>
+            {style === 'stand' &&
+              ' · ฐานใช้ได้กับป้ายตั้งโต๊ะทุกป้าย (ขนาดเท่ากัน) พิมพ์เก็บไว้ได้เลย · ประกอบ: เสียบป้ายลงร่องฐานให้ขอบที่ตัดเอียงวางราบ (หยอดกาวกันหลุดได้)'}
           </div>
         </div>
       </section>

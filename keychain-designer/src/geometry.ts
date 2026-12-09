@@ -1627,3 +1627,133 @@ export async function buildSignLetters(
     holes: holeCount,
   }
 }
+
+// ---------------------------------------------------------------------------------------------
+// House-number sign: a 200 × 80 mm plate with the number centred and a border line, both raised
+// in the second colour. 'flat': plain plate. 'stand': the bottom edge is bevelled 15° so the
+// plate leans back when it sits in a separate desk base with a matching slot.
+
+export const HSIGN_LENGTH = 200
+export const HSIGN_HEIGHT = 80
+export const HSIGN_THICK = 5
+export const HSIGN_RAISE = 1.2
+export const HSIGN_TILT = 15 // degrees
+const HSIGN_RADIUS = 6
+const HSIGN_BORDER_INSET = 4 // edge → border line
+const HSIGN_BORDER = 2 // border line width
+const HSIGN_PAD = 5 // border line → text
+const HSIGN_TEXT_MAX = 0.8 // text height as a share of the space inside the border
+const HSIGN_FIT = 0.3 // slot clearance per side
+const HSIGN_BASE_DEPTH = 40
+const HSIGN_BASE_HEIGHT = 12
+const HSIGN_BASE_FLOOR = 4
+const HSIGN_BASE_CHAMFER = 3
+
+export type HouseSignStyle = 'flat' | 'stand'
+
+export interface HouseSignModel extends KeychainModel {
+  /** Print-ready plate (back on the bed) and raised design. */
+  print: { plate: THREE.BufferGeometry; design: THREE.BufferGeometry }
+  /** Desk base (stand style), print-ready, and where the plate sits in it. */
+  base?: THREE.BufferGeometry
+  textHeight: number
+  /** Plate height hidden in the base slot (stand style), mm along the plate. */
+  hidden: number
+}
+
+/** Profile (u, v) extruded along X: u → Y, v → Z. */
+function prismX(profile: [number, number][], x0: number, x1: number): THREE.BufferGeometry {
+  const shape = new THREE.Shape(profile.map(([u, v]) => new THREE.Vector2(u, v)))
+  const g = new THREE.ExtrudeGeometry(shape, { depth: x1 - x0, bevelEnabled: false })
+  // (u, v, w) → (w + x0, u, v)
+  g.applyMatrix4(new THREE.Matrix4().set(0, 0, 1, x0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1))
+  return g
+}
+
+export async function buildHouseSign(text: string, fontOpt: FontOption, style: HouseSignStyle): Promise<HouseSignModel | null> {
+  const L = HSIGN_LENGTH
+  const H = HSIGN_HEIGHT
+  const T = HSIGN_THICK
+  const tan = Math.tan((HSIGN_TILT * Math.PI) / 180)
+  const r = HSIGN_RADIUS
+  const bottom = -H / 2
+
+  // Plate outline (rounded; square bottom corners when it stands in a base).
+  const rounded = offset([rect(-L / 2 + r, -H / 2 + r, L / 2 - r, H / 2 - r)], r)
+  const outline = style === 'stand' ? union([...rounded, rect(-L / 2, bottom, L / 2, 0)]) : rounded
+
+  // Hidden in the slot: floor → base top, measured along the plate.
+  const slotDepth = HSIGN_BASE_HEIGHT - HSIGN_BASE_FLOOR
+  const hidden = style === 'stand' ? slotDepth / Math.cos((HSIGN_TILT * Math.PI) / 180) : 0
+  const faceBottom = bottom + hidden
+
+  // Border line round the visible face.
+  const bi = HSIGN_BORDER_INSET
+  const outerB = offset([rect(-L / 2 + bi + r, faceBottom + bi + r, L / 2 - bi - r, H / 2 - bi - r)], r)
+  const innerB = offset(outerB, -HSIGN_BORDER)
+  const border = clip(outerB, innerB, ClipperLib.ClipType.ctDifference)
+
+  // Number, as large as fits inside the border, centred.
+  let words: Path[] = []
+  let textHeight = 0
+  if (text.trim()) {
+    const raw = await textOutline(text.trim(), fontOpt, 10)
+    if (raw.length) {
+      const nb = boundsMm(raw)
+      const ib = boundsMm(offset(innerB, -HSIGN_PAD))
+      const k = Math.min(((ib.maxY - ib.minY) * HSIGN_TEXT_MAX) / (nb.maxY - nb.minY), (ib.maxX - ib.minX) / (nb.maxX - nb.minX))
+      const cy = (ib.minY + ib.maxY) / 2
+      words = transform(raw, (x, y) => [(x - (nb.minX + nb.maxX) / 2) * k, cy + (y - (nb.minY + nb.maxY) / 2) * k])
+      textHeight = (nb.maxY - nb.minY) * k
+    }
+  }
+
+  // Plate, lying on its back (front = +Z). Stand style: bevel the bottom edge so it sits flat
+  // in the base when leaning back.
+  const plate = slab(outline, 0, T)
+  if (style === 'stand') {
+    const pos = plate.getAttribute('position')
+    for (let i = 0; i < pos.count; i++) if (Math.abs(pos.getY(i) - bottom) < 1e-4) pos.setY(i, bottom + (T - pos.getZ(i)) * tan)
+    pos.needsUpdate = true
+    plate.computeVertexNormals()
+  }
+  const design = slab(union([...border, ...words]), T, T + HSIGN_RAISE)
+
+  // Base: a bar with a slot leaning back by the tilt, through its length.
+  let base: THREE.BufferGeometry | undefined
+  if (style === 'stand') {
+    const D = HSIGN_BASE_DEPTH
+    const BH = HSIGN_BASE_HEIGHT
+    const F = HSIGN_BASE_FLOOR
+    const c = HSIGN_BASE_CHAMFER
+    const w = (T + 2 * HSIGN_FIT) / Math.cos((HSIGN_TILT * Math.PI) / 180) // slot width, horizontal
+    const s0 = -6 // slot front edge at the floor (front of the base is −D/2)
+    const lean = (BH - F) * tan
+    const profile: [number, number][] = [
+      [-D / 2, 0],
+      [D / 2, 0],
+      [D / 2, BH - c],
+      [D / 2 - c, BH],
+      [s0 + w + lean, BH],
+      [s0 + w, F],
+      [s0, F],
+      [s0 + lean, BH],
+      [-D / 2 + c, BH],
+      [-D / 2, BH - c],
+    ]
+    base = prismX(profile, -L / 2, L / 2)
+  }
+
+  plate.computeBoundingBox()
+  return {
+    plate,
+    text: design,
+    width: L,
+    length: H,
+    height: T + HSIGN_RAISE,
+    print: { plate, design },
+    base,
+    textHeight,
+    hidden,
+  }
+}

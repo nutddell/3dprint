@@ -5,7 +5,7 @@ import { FONTS, type FontOption } from './fonts'
 import {
   buildHouseSign,
   HSIGN_HEIGHT,
-  HSIGN_LENGTH,
+  HSIGN_LENGTHS,
   HSIGN_MAX_LINES,
   HSIGN_THICK,
   HSIGN_TILT,
@@ -35,6 +35,7 @@ export default function HouseSignTool({ dark }: { dark: boolean }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [logoImg, setLogoImg] = useState<LoadedImage | null>(null)
+  const [length, setLength] = useState(HSIGN_LENGTHS[0])
   const [logoPlace, setLogoPlace] = useState<HouseSignLogoPlace>('left')
   const [logoInvert, setLogoInvert] = useState(false)
   const [logoLevel, setLogoLevel] = useState(40)
@@ -51,6 +52,7 @@ export default function HouseSignTool({ dark }: { dark: boolean }) {
     try {
       const img = await loadImage(file)
       setLogoInvert(img.darkBackground)
+      if (!logoImg) setLength(HSIGN_LENGTHS[1]) // first logo: suggest the longer plate
       setLogoImg(img)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'เปิดไฟล์รูปไม่สำเร็จ')
@@ -63,7 +65,7 @@ export default function HouseSignTool({ dark }: { dark: boolean }) {
       setBusy(true)
       try {
         const traced = logoImg ? traceImage(logoImg, logoInvert, logoLevel / 100, 40) : null
-        const m = await buildHouseSign(text, font, style, traced ? { paths: traced.paths, place: logoPlace } : undefined)
+        const m = await buildHouseSign(text, font, style, traced ? { paths: traced.paths, place: logoPlace } : undefined, length)
         if (id !== buildId.current) return
         setModel(m)
         setError(
@@ -80,7 +82,7 @@ export default function HouseSignTool({ dark }: { dark: boolean }) {
       }
     }, 150)
     return () => clearTimeout(t)
-  }, [text, font, style, logoImg, logoPlace, logoInvert, logoLevel])
+  }, [text, font, style, logoImg, logoPlace, logoInvert, logoLevel, length])
 
   const lines = text.split('\n')
   const off = !model || busy
@@ -102,7 +104,7 @@ export default function HouseSignTool({ dark }: { dark: boolean }) {
             </button>
           </div>
           <div className="sub">
-            ป้ายขนาดคงที่ {HSIGN_LENGTH / 10} × {HSIGN_HEIGHT / 10} cm หนา {HSIGN_THICK} mm
+            ป้ายขนาด {length / 10} × {HSIGN_HEIGHT / 10} cm หนา {HSIGN_THICK} mm
             {style === 'stand'
               ? ` · ขอบล่างตัดเอียง ${HSIGN_TILT}° เสียบลงฐานแล้วป้ายเอนไปด้านหลัง (จมในฐาน ~${model ? model.hidden.toFixed(0) : 8} mm) ฐานพิมพ์แยกแล้วประกอบภายหลัง`
               : ' · ติดผนังด้วยเทปกาวสองหน้าหรือกาว'}
@@ -180,7 +182,23 @@ export default function HouseSignTool({ dark }: { dark: boolean }) {
                 <input type="checkbox" checked={logoInvert} onChange={(e) => setLogoInvert(e.target.checked)} />
                 สลับลายกับพื้น (ใช้กับลายสีอ่อนบนพื้นเข้ม)
               </label>
-              <button className="dl-btn" onClick={() => setLogoImg(null)}>
+              <div className="row">
+                <label>ความยาวป้าย</label>
+              </div>
+              <div className="segmented" role="group" aria-label="ความยาวป้าย">
+                {HSIGN_LENGTHS.map((l, i) => (
+                  <button key={l} className={length === l ? 'selected' : ''} aria-pressed={length === l} onClick={() => setLength(l)}>
+                    {l / 10} cm{i === 1 ? ' (แนะนำเมื่อมีโลโก้)' : ''}
+                  </button>
+                ))}
+              </div>
+              <button
+                className="dl-btn"
+                onClick={() => {
+                  setLogoImg(null)
+                  setLength(HSIGN_LENGTHS[0])
+                }}
+              >
                 เอาโลโก้ออก
               </button>
             </>
@@ -207,9 +225,9 @@ export default function HouseSignTool({ dark }: { dark: boolean }) {
               ป้าย
             </button>
             {style === 'stand' && (
-              <button className="dl-btn" disabled={off || !model?.base} onClick={() => model?.base && saveStl(model.base, 'nameplate-stand.stl')}>
+              <button className="dl-btn" disabled={off || !model?.base} onClick={() => model?.base && saveStl(model.base, `nameplate-stand-${length / 10}cm.stl`)}>
                 <span className="dl-dot" style={{ background: plateColor }} />
-                ฐานตั้งโต๊ะ
+                ฐานตั้งโต๊ะ ({length / 10} cm)
               </button>
             )}
           </div>
@@ -217,7 +235,7 @@ export default function HouseSignTool({ dark }: { dark: boolean }) {
             ป้ายกับตัวอักษรเป็นชิ้นเดียวกัน พิมพ์นอนหงาย ไม่ต้องใช้ support · ตัวอักษรและเส้นขอบสีอื่น: ตั้งเปลี่ยนสีเส้นที่ความสูง{' '}
             <b>{HSIGN_THICK} mm</b>
             {style === 'stand' &&
-              ' · ฐานใช้ได้กับป้ายตั้งโต๊ะทุกป้าย (ขนาดเท่ากัน) พิมพ์เก็บไว้ได้เลย · ประกอบ: เสียบป้ายลงร่องฐานให้ขอบที่ตัดเอียงวางราบ (หยอดกาวกันหลุดได้)'}
+              ' · ฐานใช้ได้กับป้ายตั้งโต๊ะทุกป้ายที่ยาวเท่ากัน (มี 2 ขนาด: 20 cm และ 23 cm) พิมพ์เก็บไว้ได้เลย · ประกอบ: เสียบป้ายลงร่องฐานให้ขอบที่ตัดเอียงวางราบ (หยอดกาวกันหลุดได้)'}
           </div>
         </div>
       </section>

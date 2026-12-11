@@ -1634,6 +1634,8 @@ export async function buildSignLetters(
 // plate leans back when it sits in a separate desk base with a matching slot.
 
 export const HSIGN_LENGTH = 200
+/** Lengths offered (mm); the longer one gives the text room beside a logo. */
+export const HSIGN_LENGTHS = [200, 230]
 export const HSIGN_HEIGHT = 80
 export const HSIGN_THICK = 5
 export const HSIGN_RAISE = 1.2
@@ -1698,8 +1700,9 @@ export async function buildHouseSign(
   fontOpt: FontOption,
   style: HouseSignStyle,
   logo?: HouseSignLogo,
+  length: number = HSIGN_LENGTH,
 ): Promise<HouseSignModel | null> {
-  const L = HSIGN_LENGTH
+  const L = length
   const H = HSIGN_HEIGHT
   const T = HSIGN_THICK
   const tan = Math.tan((HSIGN_TILT * Math.PI) / 180)

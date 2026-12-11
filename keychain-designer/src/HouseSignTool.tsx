@@ -9,9 +9,11 @@ import {
   HSIGN_MAX_LINES,
   HSIGN_THICK,
   HSIGN_TILT,
+  type HouseSignLogoPlace,
   type HouseSignModel,
   type HouseSignStyle,
 } from './geometry'
+import { loadImage, traceImage, type LoadedImage } from './imageTrace'
 import { ColorField, PreviewCard } from './shared'
 
 const MAX_CHARS = 40
@@ -32,17 +34,45 @@ export default function HouseSignTool({ dark }: { dark: boolean }) {
   const [model, setModel] = useState<HouseSignModel | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [logoImg, setLogoImg] = useState<LoadedImage | null>(null)
+  const [logoPlace, setLogoPlace] = useState<HouseSignLogoPlace>('left')
+  const [logoInvert, setLogoInvert] = useState(false)
+  const [logoLevel, setLogoLevel] = useState(40)
+  const [dragging, setDragging] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
   const buildId = useRef(0)
+
+  const openLogo = async (file: File | undefined) => {
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      setError('กรุณาเลือกไฟล์รูป (PNG, JPG, WEBP หรือ SVG)')
+      return
+    }
+    try {
+      const img = await loadImage(file)
+      setLogoInvert(img.darkBackground)
+      setLogoImg(img)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'เปิดไฟล์รูปไม่สำเร็จ')
+    }
+  }
 
   useEffect(() => {
     const id = ++buildId.current
     const t = setTimeout(async () => {
       setBusy(true)
       try {
-        const m = await buildHouseSign(text, font, style)
+        const traced = logoImg ? traceImage(logoImg, logoInvert, logoLevel / 100, 40) : null
+        const m = await buildHouseSign(text, font, style, traced ? { paths: traced.paths, place: logoPlace } : undefined)
         if (id !== buildId.current) return
         setModel(m)
-        setError(text.trim() && m && m.textHeight === 0 ? 'ฟอนต์นี้ไม่มีตัวอักษรที่พิมพ์ ลองเปลี่ยนฟอนต์' : '')
+        setError(
+          logoImg && !traced
+            ? 'ไม่พบลายในโลโก้ ลองปรับ "ระดับการแยกลาย" หรือกด "สลับลายกับพื้น"'
+            : text.trim() && m && m.textHeight === 0
+              ? 'ฟอนต์นี้ไม่มีตัวอักษรที่พิมพ์ ลองเปลี่ยนฟอนต์'
+              : '',
+        )
       } catch (e) {
         if (id === buildId.current) setError(e instanceof Error ? e.message : 'สร้างโมเดลไม่สำเร็จ')
       } finally {
@@ -50,7 +80,7 @@ export default function HouseSignTool({ dark }: { dark: boolean }) {
       }
     }, 150)
     return () => clearTimeout(t)
-  }, [text, font, style])
+  }, [text, font, style, logoImg, logoPlace, logoInvert, logoLevel])
 
   const lines = text.split('\n')
   const off = !model || busy
@@ -96,6 +126,69 @@ export default function HouseSignTool({ dark }: { dark: boolean }) {
             {lines.length > 1 && ' (บรรทัดยาวสุดเป็นตัวกำหนดขนาด)'}
           </div>
           {error && <div className="error">{error}</div>}
+        </div>
+
+        <div className="field">
+          <label>โลโก้ (ไม่ใส่ก็ได้)</label>
+          <div
+            className={`dropzone small ${dragging ? 'over' : ''} ${logoImg ? 'has' : ''}`}
+            onClick={() => fileRef.current?.click()}
+            onDragOver={(e) => {
+              e.preventDefault()
+              setDragging(true)
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault()
+              setDragging(false)
+              openLogo(e.dataTransfer.files[0])
+            }}
+          >
+            {logoImg ? <span className="dz-name">🖼️ {logoImg.name} · คลิกเพื่อเปลี่ยนโลโก้</span> : <span>🖼️ อัปโหลดโลโก้ (คลิกหรือลากมาวาง)</span>}
+          </div>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/svg+xml"
+            hidden
+            onChange={(e) => {
+              openLogo(e.target.files?.[0])
+              e.target.value = ''
+            }}
+          />
+          {logoImg && (
+            <>
+              <div className="segmented" role="group" aria-label="ตำแหน่งโลโก้">
+                {(
+                  [
+                    ['left', 'ซ้าย'],
+                    ['right', 'ขวา'],
+                    ['corner', 'มุมซ้ายบน'],
+                  ] as const
+                ).map(([v, label]) => (
+                  <button key={v} className={logoPlace === v ? 'selected' : ''} aria-pressed={logoPlace === v} onClick={() => setLogoPlace(v)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="row">
+                <label htmlFor="hs-level">ระดับการแยกลาย</label>
+                <span className="value">{logoLevel}%</span>
+              </div>
+              <input id="hs-level" type="range" min={5} max={95} step={1} value={logoLevel} onChange={(e) => setLogoLevel(Number(e.target.value))} />
+              <label className="check">
+                <input type="checkbox" checked={logoInvert} onChange={(e) => setLogoInvert(e.target.checked)} />
+                สลับลายกับพื้น (ใช้กับลายสีอ่อนบนพื้นเข้ม)
+              </label>
+              <button className="dl-btn" onClick={() => setLogoImg(null)}>
+                เอาโลโก้ออก
+              </button>
+            </>
+          )}
+          <div className="sub">
+            โลโก้นูนสีเดียวกับตัวอักษร · ซ้าย/ขวา: โลโก้สูงเต็มกรอบ ตัวอักษรอยู่ข้างๆ · มุมซ้ายบน: โลโก้เล็กลง ตัวอักษรเลื่อนลงมาใช้ความกว้างได้เต็มป้าย ·
+            ใช้ PNG พื้นใสหรือพื้นขาวได้ผลดีที่สุด เส้นที่บางกว่า ~0.8 mm อาจพิมพ์ไม่ชัด
+          </div>
         </div>
 
         <div className="field">

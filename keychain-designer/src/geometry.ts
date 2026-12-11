@@ -1680,7 +1680,25 @@ function prismX(profile: [number, number][], x0: number, x1: number): THREE.Buff
   return g
 }
 
-export async function buildHouseSign(text: string, fontOpt: FontOption, style: HouseSignStyle): Promise<HouseSignModel | null> {
+export type HouseSignLogoPlace = 'left' | 'right' | 'corner'
+
+export interface HouseSignLogo {
+  /** Traced logo outlines (any scale). */
+  paths: Path[]
+  place: HouseSignLogoPlace
+}
+
+const HSIGN_LOGO_GAP = 5 // mm between the logo and the text
+const HSIGN_LOGO_SIDE_W = 0.38 // 'left' / 'right': logo at most this share of the width inside the border
+const HSIGN_LOGO_CORNER_H = 0.45 // 'corner': logo at most this share of the height inside the border
+const HSIGN_LOGO_CORNER_W = 0.3
+
+export async function buildHouseSign(
+  text: string,
+  fontOpt: FontOption,
+  style: HouseSignStyle,
+  logo?: HouseSignLogo,
+): Promise<HouseSignModel | null> {
   const L = HSIGN_LENGTH
   const H = HSIGN_HEIGHT
   const T = HSIGN_THICK
@@ -1703,7 +1721,29 @@ export async function buildHouseSign(text: string, fontOpt: FontOption, style: H
   const innerB = offset(outerB, -HSIGN_BORDER)
   const border = clip(outerB, innerB, ClipperLib.ClipType.ctDifference)
 
-  // Text (1–2 lines), as large as fits inside the border, each line centred.
+  // Room inside the border; a logo takes its part and the text gets the rest.
+  const ib = boundsMm(offset(innerB, -HSIGN_PAD))
+  const area = { ...ib }
+  let logoPaths: Path[] = []
+  if (logo && logo.paths.length) {
+    const lb = boundsMm(logo.paths)
+    const lw = lb.maxX - lb.minX
+    const lh = lb.maxY - lb.minY
+    const iw = ib.maxX - ib.minX
+    const ih = ib.maxY - ib.minY
+    const corner = logo.place === 'corner'
+    const k = Math.min(((corner ? HSIGN_LOGO_CORNER_W : HSIGN_LOGO_SIDE_W) * iw) / lw, ((corner ? HSIGN_LOGO_CORNER_H : 1) * ih) / lh)
+    const w = lw * k
+    const h = lh * k
+    const x0 = logo.place === 'right' ? ib.maxX - w : ib.minX
+    const y0 = corner ? ib.maxY - h : (ib.minY + ib.maxY) / 2 - h / 2
+    logoPaths = union(transform(logo.paths, (x, y) => [x0 + (x - lb.minX) * k, y0 + (y - lb.minY) * k]))
+    if (logo.place === 'left') area.minX = ib.minX + w + HSIGN_LOGO_GAP
+    else if (logo.place === 'right') area.maxX = ib.maxX - w - HSIGN_LOGO_GAP
+    else area.maxY = ib.maxY - h - HSIGN_LOGO_GAP
+  }
+
+  // Text (1–2 lines), as large as fits in its area, each line centred.
   let words: Path[] = []
   let textHeight = 0
   const lines = text
@@ -1726,10 +1766,10 @@ export async function buildHouseSign(text: string, fontOpt: FontOption, style: H
       y -= b.maxY - b.minY + gap
     })
     const nb = boundsMm(stacked)
-    const ib = boundsMm(offset(innerB, -HSIGN_PAD))
-    const k = Math.min(((ib.maxY - ib.minY) * HSIGN_TEXT_MAX) / (nb.maxY - nb.minY), (ib.maxX - ib.minX) / (nb.maxX - nb.minX))
-    const cy = (ib.minY + ib.maxY) / 2
-    words = transform(stacked, (x, yy) => [x * k, cy + (yy - (nb.minY + nb.maxY) / 2) * k])
+    const k = Math.min(((area.maxY - area.minY) * HSIGN_TEXT_MAX) / (nb.maxY - nb.minY), (area.maxX - area.minX) / (nb.maxX - nb.minX))
+    const cx = (area.minX + area.maxX) / 2
+    const cy = (area.minY + area.maxY) / 2
+    words = transform(stacked, (x, yy) => [cx + x * k, cy + (yy - (nb.minY + nb.maxY) / 2) * k])
     textHeight = Math.max(...bs.map((b) => b.maxY - b.minY)) * k
   }
 
@@ -1742,7 +1782,7 @@ export async function buildHouseSign(text: string, fontOpt: FontOption, style: H
     pos.needsUpdate = true
     plate.computeVertexNormals()
   }
-  const design = slab(union([...border, ...words]), T, T + HSIGN_RAISE)
+  const design = slab(union([...border, ...logoPaths, ...words]), T, T + HSIGN_RAISE)
 
   // Base: a bar with a slot leaning back by the tilt, through its length.
   let base: THREE.BufferGeometry | undefined

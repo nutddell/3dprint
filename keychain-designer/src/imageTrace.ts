@@ -73,7 +73,13 @@ export function inkField(img: LoadedImage, invert: boolean): Float32Array {
   for (let i = 0, p = 0; p < raw.length; i += 4, p++) {
     const a = rgba[i + 3] / 255
     const l = lum(rgba, i)
-    raw[p] = a * (invert ? l : 1 - l)
+    if (invert) raw[p] = a * l
+    else {
+      // Dark or strongly coloured (e.g. a gold logo) both count as ink; white/grey does not.
+      const mx = Math.max(rgba[i], rgba[i + 1], rgba[i + 2])
+      const sat = mx > 0 ? (mx - Math.min(rgba[i], rgba[i + 1], rgba[i + 2])) / mx : 0
+      raw[p] = a * Math.max(1 - l, sat)
+    }
   }
   // Light 3x3 blur so traced edges come out smooth instead of pixel-stepped.
   const out = new Float32Array(w * h)

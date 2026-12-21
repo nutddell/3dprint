@@ -1840,3 +1840,110 @@ export async function buildHouseSign(
     hidden,
   }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Licence-plate keychain (Thai style): a small plate with a border line, the plate text raised
+// in the second colour and a keyring hole in the top-left corner.
+// Motorbike (30 × 30): three lines — prefix + category, province, number.
+// Car (50 × 25): like a real car plate — category + number on top, province below.
+
+export type PlateKind = 'car' | 'moto'
+
+export const PLATE_SIZE: Record<PlateKind, { w: number; h: number }> = {
+  car: { w: 50, h: 25 },
+  moto: { w: 30, h: 30 },
+}
+export const PLATE_THICK = 2.4
+const PLATE_RAISE = 1
+const PLATE_RADIUS = 2.5
+const PLATE_BORDER_INSET = 1.2
+const PLATE_BORDER = 0.8
+const PLATE_PAD = 1.2 // border → text
+const PLATE_HOLE_D = 3
+const PLATE_HOLE_AT = 3.6 // hole centre from the top and left edges
+const PLATE_LINE_GAP = 0.12 // gap between lines, share of the tallest line
+
+export interface PlateModel extends KeychainModel {
+  /** Plate + raised text and border in one print-ready file. */
+  sign: THREE.BufferGeometry
+}
+
+export async function buildLicensePlate(
+  kind: PlateKind,
+  head: string,
+  province: string,
+  number: string,
+  fontOpt: FontOption,
+): Promise<PlateModel | null> {
+  const { w: W, h: H } = PLATE_SIZE[kind]
+  const r = PLATE_RADIUS
+  const outline = offset([rect(-W / 2 + r, -H / 2 + r, W / 2 - r, H / 2 - r)], r)
+  const holeX = -W / 2 + PLATE_HOLE_AT
+  const holeY = H / 2 - PLATE_HOLE_AT
+  const hole = circle(holeX, holeY, PLATE_HOLE_D / 2, 48)
+  const body = clip(outline, [hole], ClipperLib.ClipType.ctDifference)
+
+  // Border line, kept clear of the hole.
+  const bi = PLATE_BORDER_INSET
+  const br = Math.max(0.5, r - bi)
+  const outerB = offset([rect(-W / 2 + bi + br, -H / 2 + bi + br, W / 2 - bi - br, H / 2 - bi - br)], br)
+  const innerB = offset(outerB, -PLATE_BORDER)
+  const holeKeep = offset([hole], PLATE_BORDER)
+  const border = clip(clip(outerB, innerB, ClipperLib.ClipType.ctDifference), holeKeep, ClipperLib.ClipType.ctDifference)
+
+  // Text lines with their share of the height (relative sizes like the real plate).
+  const lines: { text: string; size: number }[] =
+    kind === 'moto'
+      ? [
+          { text: head.trim(), size: 1 },
+          { text: province.trim(), size: 0.55 },
+          { text: number.trim(), size: 1.1 },
+        ]
+      : [
+          { text: [head.trim(), number.trim()].filter(Boolean).join(' '), size: 1 },
+          { text: province.trim(), size: 0.5 },
+        ]
+  const area = boundsMm(offset(innerB, -PLATE_PAD))
+  const areaW = area.maxX - area.minX
+  // The top line keeps clear of the hole on both sides so it stays centred.
+  const holeClear = holeX + PLATE_HOLE_D / 2 + 0.8 - area.minX
+  const topW = areaW - 2 * Math.max(0, holeClear)
+
+  const shaped = await Promise.all(lines.map(async (l) => (l.text ? await textOutline(l.text, fontOpt, 10) : [])))
+  const used = lines.map((l, i) => ({ ...l, paths: shaped[i] })).filter((l) => l.paths.length)
+  let words: Path[] = []
+  if (used.length) {
+    const areaH = area.maxY - area.minY
+    const total = used.reduce((s, l) => s + l.size, 0)
+    const unit = areaH / (total * (1 + PLATE_LINE_GAP))
+    // Scale each line to its height share, narrower when it is too wide.
+    const placed = used.map((l, i) => {
+      const b = boundsMm(l.paths)
+      const maxW = i === 0 ? topW : areaW // the top line keeps clear of the hole
+      const k = Math.min((unit * l.size) / (b.maxY - b.minY), maxW / (b.maxX - b.minX))
+      return { l, b, k, h: (b.maxY - b.minY) * k }
+    })
+    const gap = unit * PLATE_LINE_GAP * 1.4
+    const stackH = placed.reduce((s, p) => s + p.h, 0) + gap * (placed.length - 1)
+    let y = (area.minY + area.maxY) / 2 + stackH / 2
+    for (const p of placed) {
+      const { b, k } = p
+      const cx = (b.minX + b.maxX) / 2
+      const top = y
+      words.push(...transform(p.l.paths, (x, yy) => [(x - cx) * k, top - (b.maxY - yy) * k]))
+      y -= p.h + gap
+    }
+    words = union(words)
+  }
+
+  const plate = slab(body, 0, PLATE_THICK)
+  const design = slab(union([...border, ...words]), PLATE_THICK, PLATE_THICK + PLATE_RAISE)
+  return {
+    plate,
+    text: design,
+    width: W,
+    length: H,
+    height: PLATE_THICK + PLATE_RAISE,
+    sign: mergeGeometries([plate, design])!,
+  }
+}

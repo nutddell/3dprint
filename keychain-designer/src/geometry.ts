@@ -385,9 +385,39 @@ function centred(plate: THREE.BufferGeometry, top: THREE.BufferGeometry, height:
   return { plate, text: top, width: bb.max.x - bb.min.x, length: bb.max.y - bb.min.y, height }
 }
 
-/** Letter heights (mm) for dimensional keychains, cycled letter by letter so neighbours always differ. */
-export const DIM_LEVELS = [8, 7, 6]
-const DIM_RING_THICKNESS = 4 // mm: the loop is lower than the shortest letter
+/** Dimensional keychains: the first letter is the tallest, the rest get mixed heights. */
+export const DIM_FIRST = 8 // mm
+export const DIM_LEVELS = [7, 6.5, 6, 5.5, 5] // mm the other letters pick from
+const DIM_STEP_MIN = 1 // mm neighbours always differ by at least this, so each letter stands out
+const DIM_RING_THICKNESS = 2 // mm: thin loop, well below the shortest letter
+
+/**
+ * Letter heights: tallest first, then a shuffled (not stepped) mix so the word looks layered.
+ * Seeded by the text and `seed`, so the same name keeps its heights until the user re-rolls.
+ */
+export function dimHeights(text: string, count: number, seed = 0): number[] {
+  let h = 2166136261 ^ seed
+  for (const ch of text) h = Math.imul(h ^ ch.codePointAt(0)!, 16777619)
+  const rand = () => {
+    h = (h + 0x6d2b79f5) | 0
+    let t = Math.imul(h ^ (h >>> 15), 1 | h)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const out: number[] = []
+  for (let i = 0; i < count; i++) {
+    if (i === 0) {
+      out.push(DIM_FIRST)
+      continue
+    }
+    const prev = out[i - 1]
+    const prev2 = i > 1 ? out[i - 2] : null
+    let pool = DIM_LEVELS.filter((v) => Math.abs(v - prev) >= DIM_STEP_MIN && v !== prev2)
+    if (!pool.length) pool = DIM_LEVELS.filter((v) => Math.abs(v - prev) >= DIM_STEP_MIN)
+    out.push(pool[Math.floor(rand() * pool.length)])
+  }
+  return out
+}
 
 function shift(paths: Path[], dxMm: number): Path[] {
   const d = Math.round(dxMm * S)
@@ -474,7 +504,7 @@ function joinLetterPieces(letter: Path[], sizeMm: number): Path[] {
 
 /**
  * Dimensional letters: one colour, no base plate. Each letter is pushed against the one before it
- * so they always overlap, and letter heights step through DIM_LEVELS so the letters stay readable.
+ * so they always overlap; letter heights come from dimHeights (tallest first, the rest mixed).
  */
 /**
  * Letters (one Path[] each, floating pieces already joined). With `joined`, each letter slides left
@@ -545,7 +575,7 @@ export const DIM_BASE_THICKNESS = 0.5 // mm
 const DIM_BASE_MARGIN = 1.5 // mm the base shows around the letters
 const DIM_LIP_HEIGHT = 1.5 // mm the locating rim stands above the base
 const DIM_FIT_CLEARANCE = 0.2 // mm per side between a letter and its pocket (FDM press fit)
-const DIM_BASE_RING_THICKNESS = 3 // mm: the loop is thicker than the base so it does not snap
+const DIM_BASE_RING_THICKNESS = 1.5 // mm: thin loop, still thicker than the base so it does not snap
 
 export async function buildDimensional(
   text: string,
@@ -553,9 +583,11 @@ export async function buildDimensional(
   sizeMm: number,
   ring: RingOptions = DEFAULT_RING,
   style: DimStyle = 'joined',
+  seed = 0,
 ): Promise<KeychainModel | null> {
   const letters = await layoutLetters(text, fontOpt, sizeMm, style === 'joined')
   if (letters.length === 0) return null
+  const heights = dimHeights(text, letters.length, seed)
 
   const all = union(letters.flat())
   const b = ClipperLib.Clipper.GetBounds(all)
@@ -563,7 +595,7 @@ export async function buildDimensional(
   const extrudeLetters = (lift: number) => {
     const parts = letters.map((l, i) => {
       const g = new THREE.ExtrudeGeometry(treeToShapes(treeFromPaths(l)), {
-        depth: DIM_LEVELS[i % DIM_LEVELS.length],
+        depth: heights[i],
         bevelEnabled: false,
       })
       if (lift) g.translate(0, 0, lift)
@@ -571,7 +603,7 @@ export async function buildDimensional(
     })
     return parts.length === 1 ? parts[0] : mergeGeometries(parts)!
   }
-  const tallest = Math.max(...DIM_LEVELS.slice(0, letters.length))
+  const tallest = Math.max(...heights)
 
   if (style === 'joined') {
     // Loop + bridge only (no plate); the bridge reaches into the first/last letter to hold on.

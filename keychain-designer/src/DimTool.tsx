@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { FONTS, type FontOption } from './fonts'
-import { buildDimensional, DEFAULT_RING, DIM_BASE_THICKNESS, DIM_LEVELS, type DimStyle, type KeychainModel, type RingOptions } from './geometry'
+import { buildDimensional, DEFAULT_RING, DIM_BASE_THICKNESS, DIM_FIRST, DIM_LEVELS, type DimStyle, type KeychainModel, type RingOptions } from './geometry'
 import { ColorField, DownloadField, PreviewCard, RingField } from './shared'
 import { FontPicker } from './FontPicker'
 
@@ -15,6 +15,7 @@ export default function DimTool({ dark }: { dark: boolean }) {
   const [style, setStyle] = useState<DimStyle>('joined')
   const [baseColor, setBaseColor] = useState('#ffffff')
   const [exploded, setExploded] = useState(false)
+  const [seed, setSeed] = useState(0)
   const [ring, setRing] = useState<RingOptions>(DEFAULT_RING)
   const [model, setModel] = useState<KeychainModel | null>(null)
   const [busy, setBusy] = useState(false)
@@ -31,7 +32,7 @@ export default function DimTool({ dark }: { dark: boolean }) {
       }
       setBusy(true)
       try {
-        const m = await buildDimensional(text, font, size, ring, style)
+        const m = await buildDimensional(text, font, size, ring, style, seed)
         if (id !== buildId.current) return
         setModel(m)
         setError(m ? '' : 'ฟอนต์นี้ไม่มีตัวอักษรที่พิมพ์ ลองเปลี่ยนฟอนต์')
@@ -42,7 +43,7 @@ export default function DimTool({ dark }: { dark: boolean }) {
       }
     }, 150)
     return () => clearTimeout(t)
-  }, [text, font, size, ring, style])
+  }, [text, font, size, ring, style, seed])
 
   return (
     <main className="workspace">
@@ -93,8 +94,12 @@ export default function DimTool({ dark }: { dark: boolean }) {
         <Slider id="dim-size" label="ขนาดความสูงตัวอักษร" unit="mm" min={15} max={50} value={size} onChange={setSize} note="วัดจากความสูงตัวพิมพ์ใหญ่ (H)" />
         <div className="field">
           <label>ความหนา</label>
+          <button className="dl-btn" style={{ width: "auto" }} onClick={() => setSeed((n) => n + 1)}>
+            🎲 สุ่มความสูงใหม่
+          </button>
           <div className="sub">
-            ตัวอักษรสูงไล่ระดับ {DIM_LEVELS.join(' / ')} mm สลับกันทีละตัว ทางร้านตั้งค่าไว้ให้พิมพ์ได้แข็งแรง
+            ตัวแรกสูงสุด {DIM_FIRST} mm ตัวที่เหลือสุ่มสูง-ต่ำสลับกัน ({Math.min(...DIM_LEVELS)}–{Math.max(...DIM_LEVELS)} mm) ให้ดูมีมิติ ·
+            กดสุ่มใหม่ได้จนกว่าจะชอบ
           </div>
         </div>
 

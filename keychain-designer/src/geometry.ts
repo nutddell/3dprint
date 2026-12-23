@@ -1844,8 +1844,9 @@ export async function buildHouseSign(
 // ---------------------------------------------------------------------------------------------
 // Licence-plate keychain (Thai style): a small plate with a border line, the plate text raised
 // in the second colour and a keyring hole in the top-left corner.
-// Motorbike (30 × 30): three lines — prefix + category, province, number.
-// Car (50 × 25): like a real car plate — category + number on top, province below.
+// No province on purpose (too small to print well, and it should not look like a real plate).
+// Motorbike (30 × 30): two lines — prefix + category, number.
+// Car (50 × 25): one line — prefix + category and number.
 
 export type PlateKind = 'car' | 'moto'
 
@@ -1871,7 +1872,6 @@ export interface PlateModel extends KeychainModel {
 export async function buildLicensePlate(
   kind: PlateKind,
   head: string,
-  province: string,
   number: string,
   fontOpt: FontOption,
 ): Promise<PlateModel | null> {
@@ -1896,13 +1896,9 @@ export async function buildLicensePlate(
     kind === 'moto'
       ? [
           { text: head.trim(), size: 1 },
-          { text: province.trim(), size: 0.55 },
-          { text: number.trim(), size: 1.1 },
+          { text: number.trim(), size: 1 },
         ]
-      : [
-          { text: [head.trim(), number.trim()].filter(Boolean).join(' '), size: 1 },
-          { text: province.trim(), size: 0.5 },
-        ]
+      : [{ text: [head.trim(), number.trim()].filter(Boolean).join(' '), size: 1 }]
   const area = boundsMm(offset(innerB, -PLATE_PAD))
   const areaW = area.maxX - area.minX
   // The top line keeps clear of the hole on both sides so it stays centred.

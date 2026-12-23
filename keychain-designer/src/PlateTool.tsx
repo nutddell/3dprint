@@ -3,7 +3,6 @@ import { saveStl } from './exportStl'
 import { FontPicker } from './FontPicker'
 import { FONTS, type FontOption } from './fonts'
 import { buildLicensePlate, PLATE_SIZE, PLATE_THICK, type PlateKind, type PlateModel } from './geometry'
-import { PROVINCES } from './provinces'
 import { ColorField, PreviewCard } from './shared'
 
 const NUMBER_MAX = 4
@@ -13,7 +12,6 @@ const HEAD_MAX = 4
 export default function PlateTool({ dark }: { dark: boolean }) {
   const [kind, setKind] = useState<PlateKind>('moto')
   const [head, setHead] = useState('2กน')
-  const [province, setProvince] = useState('ขอนแก่น')
   const [number, setNumber] = useState('1534')
   const [font, setFont] = useState<FontOption>(FONTS.find((f) => f.id === 'sarabun')!)
   const [plateColor, setPlateColor] = useState('#ffffff')
@@ -28,7 +26,7 @@ export default function PlateTool({ dark }: { dark: boolean }) {
     const t = setTimeout(async () => {
       setBusy(true)
       try {
-        const m = await buildLicensePlate(kind, head, province, number, font)
+        const m = await buildLicensePlate(kind, head, number, font)
         if (id !== buildId.current) return
         setModel(m)
         setError('')
@@ -39,7 +37,7 @@ export default function PlateTool({ dark }: { dark: boolean }) {
       }
     }, 150)
     return () => clearTimeout(t)
-  }, [kind, head, province, number, font])
+  }, [kind, head, number, font])
 
   const size = PLATE_SIZE[kind]
   const off = !model || busy
@@ -62,7 +60,7 @@ export default function PlateTool({ dark }: { dark: boolean }) {
           </div>
           <div className="sub">
             ขนาด {size.w / 10} × {size.h / 10} cm · มีรูใส่พวงกุญแจที่มุมซ้ายบน ·{' '}
-            {kind === 'moto' ? 'จัด 3 บรรทัดแบบป้ายมอเตอร์ไซค์' : 'จัดแบบป้ายรถยนต์จริง: หมวด + เลขทะเบียนบรรทัดบน จังหวัดบรรทัดล่าง'}
+            {kind === 'moto' ? 'จัด 2 บรรทัด: หมวด / เลขทะเบียน' : 'จัดบรรทัดเดียว: หมวด + เลขทะเบียน'}
           </div>
         </div>
 
@@ -76,17 +74,6 @@ export default function PlateTool({ dark }: { dark: boolean }) {
             placeholder="เช่น 2กน หรือ กข"
             onChange={(e) => setHead(e.target.value.replace(/\s/g, ''))}
           />
-        </div>
-
-        <div className="field">
-          <label htmlFor="pl-prov">จังหวัด</label>
-          <select id="pl-prov" className="text-input" value={province} onChange={(e) => setProvince(e.target.value)}>
-            {PROVINCES.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
         </div>
 
         <div className="field">

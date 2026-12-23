@@ -1878,7 +1878,8 @@ export async function buildHouseSign(
 // in the second colour and a keyring hole in the top-left corner.
 // No province on purpose (too small to print well, and it should not look like a real plate).
 // Motorbike (30 × 30): two lines — prefix + category, number.
-// Car (50 × 25): one line — prefix + category and number.
+// Car (50 × 25): one line — prefix + category and number; a longer word or name goes on its own line.
+// The top line may be any text (lucky words, names), not only a real category.
 
 export type PlateKind = 'car' | 'moto'
 
@@ -1930,7 +1931,12 @@ export async function buildLicensePlate(
           { text: head.trim(), size: 1 },
           { text: number.trim(), size: 1 },
         ]
-      : [{ text: [head.trim(), number.trim()].filter(Boolean).join(' '), size: 1 }]
+      : Array.from(head.trim()).length > 4 // words and names get their own line
+        ? [
+            { text: head.trim(), size: 1 },
+            { text: number.trim(), size: 1 },
+          ]
+        : [{ text: [head.trim(), number.trim()].filter(Boolean).join(' '), size: 1 }]
   const area = boundsMm(offset(innerB, -PLATE_PAD))
   const areaW = area.maxX - area.minX
   // The top line keeps clear of the hole on both sides so it stays centred.

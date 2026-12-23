@@ -6,7 +6,7 @@ import { buildLicensePlate, PLATE_SIZE, PLATE_THICK, type PlateKind, type PlateM
 import { ColorField, PreviewCard } from './shared'
 
 const NUMBER_MAX = 4
-const HEAD_MAX = 4
+const HEAD_MAX = 12
 
 /** Licence-plate keychain: car (50 × 25) or motorbike (30 × 30), keyring hole top left. */
 export default function PlateTool({ dark }: { dark: boolean }) {
@@ -60,19 +60,19 @@ export default function PlateTool({ dark }: { dark: boolean }) {
           </div>
           <div className="sub">
             ขนาด {size.w / 10} × {size.h / 10} cm · มีรูใส่พวงกุญแจที่มุมซ้ายบน ·{' '}
-            {kind === 'moto' ? 'จัด 2 บรรทัด: หมวด / เลขทะเบียน' : 'จัดบรรทัดเดียว: หมวด + เลขทะเบียน'}
+            {kind === 'moto' ? 'จัด 2 บรรทัด: ข้อความ / เลขทะเบียน' : 'ข้อความสั้นจัดบรรทัดเดียวกับเลขทะเบียน ข้อความยาวแยกเป็น 2 บรรทัด'}
           </div>
         </div>
 
         <div className="field">
-          <label htmlFor="pl-head">เลขนำ + หมวด</label>
+          <label htmlFor="pl-head">เลขนำ + หมวด หรือคำ/ชื่อ</label>
           <input
             id="pl-head"
             className="text-input"
             value={head}
             maxLength={HEAD_MAX}
-            placeholder="เช่น 2กน หรือ กข"
-            onChange={(e) => setHead(e.target.value.replace(/\s/g, ''))}
+            placeholder="เช่น 2กน, มงคล, รวย, รัตนพล"
+            onChange={(e) => setHead(e.target.value.replace(/\s+/g, ' ').trimStart())}
           />
         </div>
 

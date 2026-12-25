@@ -114,7 +114,7 @@ button { font: inherit; color: inherit; }
 /* ---- Tool tabs ---- */
 .tools {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 16px;
 }
@@ -197,7 +197,7 @@ input[type='range'] { width: 100%; accent-color: var(--brand-500); height: 24px;
 /* ---- Fonts ---- */
 .font-group { display: flex; flex-direction: column; gap: 6px; }
 .font-group-title { font-size: 13px; color: var(--muted); }
-.font-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.font-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
 .font-btn {
   display: flex; flex-direction: column; align-items: center; gap: 2px;
   padding: 10px 6px 8px;
@@ -417,3 +417,8 @@ textarea.text-input { resize: vertical; line-height: 1.5; font-family: inherit; 
 
 textarea.text-input { resize: vertical; font-family: inherit; line-height: 1.4; }
 select.text-input { appearance: auto; cursor: pointer; }
+.emoji-grid { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 6px; }
+.emoji-btn { width: 36px; height: 36px; border: 1.5px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); font-family: 'kd-emoji', sans-serif; font-size: 20px; line-height: 1; cursor: pointer; padding: 0; }
+.emoji-btn:hover { border-color: var(--brand-500); background: var(--brand-100); }
+.tag-shape { width: 100%; height: 38px; }
+.tag-shape path { fill: var(--brand-200, #e5dcf7); stroke: var(--brand-600); stroke-width: 0.6; }

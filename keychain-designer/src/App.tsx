@@ -7,12 +7,13 @@ import GripTool from './GripTool'
 import HouseSignTool from './HouseSignTool'
 import ImageTool from './ImageTool'
 import PlateTool from './PlateTool'
+import NameTagTool from './NameTagTool'
 import TextTool from './TextTool'
 import TwoSidedTool from './TwoSidedTool'
 
 const LOGO_URL = `${import.meta.env.BASE_URL}logo.png`
 
-type ToolId = 'text' | 'image' | 'dim' | 'two' | 'grip' | 'clicker' | 'big' | 'sign' | 'house' | 'plate'
+type ToolId = 'text' | 'image' | 'dim' | 'two' | 'grip' | 'clicker' | 'big' | 'sign' | 'house' | 'plate' | 'tag'
 
 const TOOLS: { id: ToolId | null; label: string; icon: string }[] = [
   { id: 'text', label: 'การทำพวงกุญแจ 3D', icon: '🔑' },
@@ -25,6 +26,7 @@ const TOOLS: { id: ToolId | null; label: string; icon: string }[] = [
   { id: 'sign', label: 'ตัวอักษรเบิ้มๆ (ป้าย)', icon: '🪧' },
   { id: 'house', label: 'ป้ายชื่อ/บ้านเลขที่', icon: '🏠' },
   { id: 'plate', label: 'พวงกุญแจป้ายทะเบียน', icon: '🚗' },
+  { id: 'tag', label: 'ป้ายชื่อ Nametag', icon: '🏷️' },
 ]
 
 function readSaved(key: string): string | null {
@@ -47,7 +49,7 @@ export default function App() {
   const [dark, setDark] = useState(() => readSaved('theme') === 'dark')
   const [tool, setTool] = useState<ToolId>(() => {
     const saved = readSaved('tool')
-    return saved === 'image' || saved === 'dim' || saved === 'two' || saved === 'grip' || saved === 'clicker' || saved === 'big' || saved === 'sign' || saved === 'house' || saved === 'plate' ? saved : 'text'
+    return saved === 'image' || saved === 'dim' || saved === 'two' || saved === 'grip' || saved === 'clicker' || saved === 'big' || saved === 'sign' || saved === 'house' || saved === 'plate' || saved === 'tag' ? saved : 'text'
   })
 
   useEffect(() => {
@@ -130,6 +132,9 @@ export default function App() {
       </div>
       <div hidden={tool !== 'plate'}>
         <PlateTool dark={dark} />
+      </div>
+      <div hidden={tool !== 'tag'}>
+        <NameTagTool dark={dark} />
       </div>
     </div>
   )

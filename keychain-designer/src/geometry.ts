@@ -1,4 +1,5 @@
 import * as hb from 'harfbuzzjs'
+import { cleanEmoji, isEmoji } from './emojis'
 import ClipperLib from 'clipper-lib'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -25,6 +26,7 @@ interface LoadedFont {
   font: hb.Font
   /** Height of the capital "H" in font units: the reference for "letter height". */
   capHeight: number
+  upem: number
 }
 
 const fontCache = new Map<string, Promise<LoadedFont>>()
@@ -40,7 +42,7 @@ export function loadFont(opt: FontOption): Promise<LoadedFont> {
       .then((data) => {
         const face = new hb.Face(new hb.Blob(data))
         const font = new hb.Font(face)
-        return { font, capHeight: measureCapHeight(font, face.upem) }
+        return { font, capHeight: measureCapHeight(font, face.upem), upem: face.upem }
       })
     p.catch(() => fontCache.delete(opt.id))
     fontCache.set(opt.id, p)
@@ -63,17 +65,34 @@ const isThai = (ch: string) => {
   return cp >= 0x0e00 && cp <= 0x0e7f
 }
 
-/** Split text into runs that use the same font (Thai falls back to Kanit for English-only fonts). */
-function splitRuns(text: string, needFallback: boolean): { text: string; fallback: boolean }[] {
-  const runs: { text: string; fallback: boolean }[] = []
+type RunFont = 'main' | 'thai' | 'emoji'
+
+/**
+ * Split text into runs that use the same font: Thai falls back to Kanit for English-only fonts,
+ * emoji always come from the emoji font.
+ */
+function splitRuns(text: string, needFallback: boolean): { text: string; font: RunFont }[] {
+  const runs: { text: string; font: RunFont }[] = []
   for (const ch of Array.from(text)) {
     const last = runs[runs.length - 1]
-    // Spaces stay with whatever run they are in so they do not break shaping.
-    const fallback = needFallback && (ch === ' ' && last ? last.fallback : isThai(ch))
-    if (last && last.fallback === fallback) last.text += ch
-    else runs.push({ text: ch, fallback })
+    // Spaces stay with whatever run they are in so they do not break shaping (the emoji font's
+    // space is very wide, so a space after an emoji uses the text font).
+    const font: RunFont =
+      ch === ' ' && last ? (last.font === 'emoji' ? 'main' : last.font) : isEmoji(ch) ? 'emoji' : needFallback && isThai(ch) ? 'thai' : 'main'
+    if (last && last.font === font) last.text += ch
+    else runs.push({ text: ch, font })
   }
   return runs
+}
+
+const EMOJI_FONT: FontOption = { id: 'notoemoji', name: 'Noto Emoji', file: 'NotoEmoji-Bold.ttf', script: 'latin', style: 'ดีไซน์' }
+// Emoji come out about as tall as a capital letter (their box is ~0.95 em, cap height ~0.8 of it).
+const EMOJI_SCALE = 0.78
+
+/** The emoji font, with a cap height that makes an emoji a little taller than a capital letter. */
+async function loadEmojiFont(): Promise<LoadedFont> {
+  const lf = await loadFont(EMOJI_FONT)
+  return { ...lf, capHeight: lf.upem * EMOJI_SCALE }
 }
 
 /** Turn one glyph outline (font units) into closed polylines in Clipper units. */
@@ -140,8 +159,10 @@ function glyphPaths(cmds: hb.SvgPathCommand[], ox: number, oy: number, k: number
  * grouped per letter: each spacing glyph together with the zero-width marks that follow it.
  */
 async function textClusters(text: string, fontOpt: FontOption, sizeMm: number, trackingMm = 0): Promise<Path[][]> {
+  text = cleanEmoji(text)
   const primary = await loadFont(fontOpt)
   const needFallback = fontOpt.script === 'latin' && Array.from(text).some(isThai)
+  const emoji = Array.from(text).some(isEmoji) ? await loadEmojiFont() : null
   // Chunky English fonts pair with the chunky Thai one; the rest with Kanit.
   const fallbackId = fontOpt.style === 'อ้วนกลม' ? 'mitr' : THAI_FALLBACK_ID
   const fallback = needFallback ? await loadFont(FONTS.find((f) => f.id === fallbackId)!) : null
@@ -149,7 +170,7 @@ async function textClusters(text: string, fontOpt: FontOption, sizeMm: number, t
   const clusters: Path[][] = []
   let pen = 0 // mm
   for (const run of splitRuns(text, needFallback)) {
-    const lf = run.fallback && fallback ? fallback : primary
+    const lf = run.font === 'emoji' && emoji ? emoji : run.font === 'thai' && fallback ? fallback : primary
     const k = sizeMm / lf.capHeight // mm per font unit
     const buf = new hb.Buffer()
     buf.addText(run.text)
@@ -1980,4 +2001,224 @@ export async function buildLicensePlate(
     height: PLATE_THICK + PLATE_RAISE,
     sign: mergeGeometries([plate, design])!,
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Name tag: a car-plate sized tag (55 × 25) with a choice of edge shapes, a border line that
+// follows the edge, one line of name (emoji allowed) and a keyring hole on the left.
+
+export type TagShape = 'rounded' | 'wave' | 'scallop' | 'stamp' | 'ticket' | 'capsule'
+export const TAG_SHAPES: TagShape[] = ['rounded', 'wave', 'scallop', 'stamp', 'ticket', 'capsule']
+export const TAG_W = 55
+export const TAG_H = 25
+const TAG_WAVE = 0.9 // mm wave amplitude
+const TAG_SCALLOP = 1.1 // mm scallop depth
+const TAG_STAMP_BITE = 0.8 // mm radius of the stamp perforations
+const TAG_TICKET_NOTCH = 3 // mm radius of the ticket side notches
+
+/** Points every `step` mm around a rounded rectangle, with outward normals and arc length. */
+function roundedRectRing(w: number, h: number, r: number, step = 0.2) {
+  const segs: { len: number; at: (t: number) => [number, number, number, number] }[] = []
+  const x0 = -w / 2 + r
+  const x1 = w / 2 - r
+  const y0 = -h / 2 + r
+  const y1 = h / 2 - r
+  const line = (ax: number, ay: number, bx: number, by: number, nx: number, ny: number) =>
+    segs.push({ len: Math.hypot(bx - ax, by - ay), at: (t) => [ax + (bx - ax) * t, ay + (by - ay) * t, nx, ny] })
+  const arc = (cx: number, cy: number, a0: number) =>
+    segs.push({
+      len: (Math.PI / 2) * r,
+      at: (t) => {
+        const a = a0 + (t * Math.PI) / 2
+        return [cx + Math.cos(a) * r, cy + Math.sin(a) * r, Math.cos(a), Math.sin(a)]
+      },
+    })
+  line(x0, -h / 2, x1, -h / 2, 0, -1)
+  arc(x1, y0, -Math.PI / 2)
+  line(w / 2, y0, w / 2, y1, 1, 0)
+  arc(x1, y1, 0)
+  line(x1, h / 2, x0, h / 2, 0, 1)
+  arc(x0, y1, Math.PI / 2)
+  line(-w / 2, y1, -w / 2, y0, -1, 0)
+  arc(x0, y0, Math.PI)
+  const total = segs.reduce((a, g) => a + g.len, 0)
+  const pts: { x: number; y: number; nx: number; ny: number; s: number }[] = []
+  let s0 = 0
+  for (const g of segs) {
+    const n = Math.max(1, Math.ceil(g.len / step))
+    for (let i = 0; i < n; i++) {
+      const [x, y, nx, ny] = g.at(i / n)
+      pts.push({ x, y, nx, ny, s: s0 + (g.len * i) / n })
+    }
+    s0 += g.len
+  }
+  return { pts, total }
+}
+
+/** Rounded rectangle pushed in and out along its normals by d(arc length, total length). */
+function displacedRing(w: number, h: number, r: number, d: (s: number, total: number) => number): Path {
+  const { pts, total } = roundedRectRing(w, h, r)
+  return pts.map((p) => {
+    const k = d(p.s, total)
+    return { X: Math.round((p.x + p.nx * k) * S), Y: Math.round((p.y + p.ny * k) * S) }
+  })
+}
+
+/** Outline of the tag, the shape the border follows, and where the keyring hole goes. */
+function tagOutline(shape: TagShape, W: number, H: number): { outline: Path[]; borderBase: Path[]; hole: [number, number] } {
+  const corner: [number, number] = [-W / 2 + 3.8, H / 2 - 3.8]
+  switch (shape) {
+    case 'wave': {
+      const A = TAG_WAVE
+      const o = [displacedRing(W - 2 * A, H - 2 * A, 3, (s, L) => A * Math.sin((2 * Math.PI * s) / (L / Math.round(L / 7))))]
+      return { outline: o, borderBase: o, hole: [corner[0] + 0.4, corner[1] - 0.4] }
+    }
+    case 'scallop': {
+      const A = TAG_SCALLOP
+      const o = [displacedRing(W - 2 * A, H - 2 * A, 3, (s, L) => A * Math.abs(Math.sin((Math.PI * s) / (L / Math.round(L / 4.5)))))]
+      return { outline: o, borderBase: o, hole: [corner[0] + 0.6, corner[1] - 0.6] }
+    }
+    case 'stamp': {
+      const base = offset([rect(-W / 2 + 1, -H / 2 + 1, W / 2 - 1, H / 2 - 1)], 1)
+      const { pts, total } = roundedRectRing(W, H, 1, 0.05)
+      const n = Math.round(total / 2.6)
+      const bites: Path[] = []
+      for (let i = 0; i < n; i++) {
+        const target = (total * i) / n
+        const p = pts.reduce((a, b) => (Math.abs(b.s - target) < Math.abs(a.s - target) ? b : a))
+        bites.push(circle(p.x, p.y, TAG_STAMP_BITE, 24))
+      }
+      return { outline: clip(base, bites, ClipperLib.ClipType.ctDifference), borderBase: offset(base, -0.9), hole: [corner[0] + 0.6, corner[1] - 0.6] }
+    }
+    case 'ticket': {
+      const base = offset([rect(-W / 2 + 1.5, -H / 2 + 1.5, W / 2 - 1.5, H / 2 - 1.5)], 1.5)
+      const R = TAG_TICKET_NOTCH
+      const o = clip(base, [circle(-W / 2, 0, R, 48), circle(W / 2, 0, R, 48)], ClipperLib.ClipType.ctDifference)
+      return { outline: o, borderBase: o, hole: corner }
+    }
+    case 'capsule': {
+      const r = H / 2
+      const o = offset([rect(-W / 2 + r, 0, W / 2 - r, 0.001)], r)
+      return { outline: o, borderBase: o, hole: [-W / 2 + 4.6, 0] }
+    }
+    default: {
+      const o = offset([rect(-W / 2 + 3, -H / 2 + 3, W / 2 - 3, H / 2 - 3)], 3)
+      return { outline: o, borderBase: o, hole: corner }
+    }
+  }
+}
+
+export type TagLogoPlace = 'left' | 'right'
+export interface TagLogo {
+  /** Traced logo outlines (any scale). */
+  paths: Path[]
+  place: TagLogoPlace
+}
+export const TAG_MAX_W = 65 // mm: a logo makes the tag longer, up to this
+const TAG_LOGO_GAP = 2.5 // mm between the logo and the name
+const TAG_LOGO_H = 0.9 // logo height, share of the room inside the border
+const TAG_TEXT_MIN_W = 34 // mm the name keeps when a logo is added (so it does not get small)
+
+export interface NameTagModel extends PlateModel {
+  /** Tag length (mm): 55 without a logo, longer with one. */
+  tagWidth: number
+}
+
+export async function buildNameTag(
+  name: string,
+  shape: TagShape,
+  fontOpt: FontOption,
+  border = true,
+  logo?: TagLogo,
+): Promise<NameTagModel | null> {
+  const H = TAG_H
+  // Room inside the border/padding, measured on the 55 mm tag (the same for every length).
+  const inset = PLATE_BORDER_INSET + (border ? PLATE_BORDER : 0) + PLATE_PAD + (shape === 'wave' ? TAG_WAVE : shape === 'scallop' ? TAG_SCALLOP : 0.9)
+  const roomH = H - 2 * inset
+  // A logo is as tall as the room allows; the tag grows so the name keeps its width.
+  let logoW = 0
+  let lb: ReturnType<typeof boundsMm> | null = null
+  let W = TAG_W
+  if (logo && logo.paths.length) {
+    lb = boundsMm(logo.paths)
+    const aspect = (lb.maxX - lb.minX) / (lb.maxY - lb.minY)
+    logoW = roomH * TAG_LOGO_H * aspect
+    const holeRoom = 3.8 + PLATE_HOLE_D / 2 + 0.8 // tag edge → right of the hole
+    const need = holeRoom + logoW + TAG_LOGO_GAP + TAG_TEXT_MIN_W + inset
+    W = Math.min(TAG_MAX_W, Math.max(TAG_W + 5, need))
+    logoW = Math.min(logoW, W - holeRoom - TAG_LOGO_GAP - TAG_TEXT_MIN_W - inset) // very wide logos shrink
+  }
+  const { outline, borderBase, hole: [hx, hy] } = tagOutline(shape, W, H)
+  const hole = circle(hx, hy, PLATE_HOLE_D / 2, 48)
+  const body = clip(outline, [hole], ClipperLib.ClipType.ctDifference)
+
+  const outerB = offset(borderBase, -PLATE_BORDER_INSET)
+  const innerB = offset(outerB, -PLATE_BORDER)
+  const holeKeep = offset([hole], PLATE_BORDER)
+  const borderLine = border
+    ? clip(clip(outerB, innerB, ClipperLib.ClipType.ctDifference), holeKeep, ClipperLib.ClipType.ctDifference)
+    : []
+
+  // Bounds reach the wave crests; the troughs are further in, so wavy edges keep extra room.
+  const crest = shape === 'wave' ? 2 * TAG_WAVE : shape === 'scallop' ? TAG_SCALLOP : 0
+  const raw = boundsMm(offset(border ? innerB : outerB, -PLATE_PAD))
+  const area = { minX: raw.minX + crest, maxX: raw.maxX - crest, minY: raw.minY + crest, maxY: raw.maxY - crest }
+  const holeRight = hx + PLATE_HOLE_D / 2 + 0.8
+  const areaH = area.maxY - area.minY
+  const my = (area.minY + area.maxY) / 2
+  // Without a logo the name keeps clear of the hole on both sides so it stays centred.
+  let x0 = Math.max(area.minX, holeRight)
+  let x1 = area.maxX - Math.max(0, holeRight - area.minX)
+  let logoPaths: Path[] = []
+  if (lb && logo && logoW > 0) {
+    const k = logoW / (lb.maxX - lb.minX)
+    const lh = (lb.maxY - lb.minY) * k
+    const lx = logo.place === 'left' ? holeRight : area.maxX - logoW
+    const box = lb
+    logoPaths = union(transform(logo.paths, (x, y) => [lx + (x - box.minX) * k, my - lh / 2 + (y - box.minY) * k]))
+    if (logo.place === 'left') {
+      x0 = holeRight + logoW + TAG_LOGO_GAP
+      x1 = area.maxX
+    } else {
+      x0 = holeRight
+      x1 = area.maxX - logoW - TAG_LOGO_GAP
+    }
+  }
+  const areaW = x1 - x0
+  let words: Path[] = []
+  const text = name.trim()
+  if (text) {
+    const paths = await textOutline(text, fontOpt, 10)
+    if (paths.length) {
+      const b = boundsMm(paths)
+      const k = Math.min((areaH * 0.72) / (b.maxY - b.minY), areaW / (b.maxX - b.minX))
+      const cx = (b.minX + b.maxX) / 2
+      const cy = (b.minY + b.maxY) / 2
+      const mx = (x0 + x1) / 2
+      words = transform(paths, (x, y) => [mx + (x - cx) * k, my + (y - cy) * k])
+    }
+  }
+
+  const plate = slab(body, 0, PLATE_THICK)
+  const top = union([...borderLine, ...logoPaths, ...words])
+  if (!top.length) return null
+  const design = slab(top, PLATE_THICK, PLATE_THICK + PLATE_RAISE)
+  return {
+    plate,
+    text: design,
+    width: W,
+    length: H,
+    height: PLATE_THICK + PLATE_RAISE,
+    sign: mergeGeometries([plate, design])!,
+    tagWidth: W,
+  }
+}
+
+/** SVG path (mm, y down) of a tag shape with its hole, for the shape picker buttons. */
+export function tagShapeSvg(shape: TagShape): string {
+  const { outline, hole } = tagOutline(shape, TAG_W, TAG_H)
+  const paths = [...outline, circle(hole[0], hole[1], PLATE_HOLE_D / 2, 24)]
+  return paths
+    .map((p) => 'M' + p.map((q) => `${(q.X / S).toFixed(2)},${(-q.Y / S).toFixed(2)}`).join('L') + 'Z')
+    .join('')
 }

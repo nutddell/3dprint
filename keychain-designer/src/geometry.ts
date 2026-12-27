@@ -2276,3 +2276,228 @@ export function tagShapeSvg(shape: TagShape): string {
     .map((p) => 'M' + p.map((q) => `${(q.X / S).toFixed(2)},${(-q.Y / S).toFixed(2)}`).join('L') + 'Z')
     .join('')
 }
+
+// ---------------------------------------------------------------------------------------------
+// Perpetual desk calendar (23 × 18 cm): header text + logo, a month panel (1–12) and a date
+// panel (1–31) of raised round buttons with the number on top, and two loose rings (printed
+// apart) that sit over today's month and date. Flat, or standing in a desk base like the name
+// sign (bottom bevelled to the tilt; the plate grows by the part hidden in the slot).
+// Layout follows the reference drawing, measured in mm from the top-left corner.
+
+export type CalendarLang = 'th' | 'en'
+export type CalendarStyle = 'flat' | 'stand'
+export const CAL_W = 230
+export const CAL_H = 180
+export const CAL_THICK = 4
+export const CAL_BUTTON = 2 // mm the buttons stand above the plate
+export const CAL_INK = 0.6 // mm the numbers stand on the buttons
+const CAL_RADIUS = 10
+const CAL_PANEL_LINE = 1 // panel outline width
+const CAL_PANEL_RAISE = 1 // panel outline height
+const CAL_RING_FIT = 0.5 // ring inner clearance (radius)
+const CAL_RING_WALL = 1.6
+const CAL_RING_H = 3
+const CAL_TILT = 15
+const CAL_FIT = 0.3
+const CAL_BASE_DEPTH = 64
+const CAL_BASE_HEIGHT = 15
+const CAL_BASE_FLOOR = 4
+const CAL_BASE_CHAMFER = 3
+const CAL_SLOT_FRONT = -22 // slot front at the floor, from the base centre (front is −depth/2)
+
+const CAL_MONTHS: Record<CalendarLang, string[]> = {
+  th: ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'],
+  en: ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'],
+}
+export const CAL_LABELS: Record<CalendarLang, { month: string; date: string; header: string }> = {
+  th: { month: 'เดือน', date: 'วันที่', header: 'สวัสดีปีใหม่' },
+  en: { month: 'MONTH', date: 'DATE', header: 'HAPPY NEW YEAR' },
+}
+
+interface CalButton {
+  x: number
+  y: number
+  r: number
+  label: string
+}
+
+/** Button centres (mm, from the top-left corner) as in the drawing. */
+function calendarButtons(lang: CalendarLang, monthNames: boolean): { months: CalButton[]; dates: CalButton[] } {
+  const months: CalButton[] = []
+  for (let i = 0; i < 12; i++)
+    months.push({ x: 32.5 + 33 * (i % 6), y: i < 6 ? 44 : 63.6, r: 8.5, label: monthNames ? CAL_MONTHS[lang][i] : String(i + 1) })
+  const dates: CalButton[] = []
+  for (let d = 1; d <= 31; d++) {
+    const i = d - 1
+    const row = Math.floor(i / 8)
+    const x = row < 3 ? 24 + 26 * (i % 8) : 37 + 26 * (i - 24)
+    dates.push({ x, y: 104 + 19.6 * row, r: 7.5, label: String(d) })
+  }
+  return { months, dates }
+}
+
+export interface CalendarOptions {
+  lang: CalendarLang
+  header: string
+  monthNames: boolean
+  style: CalendarStyle
+  logo?: Path[]
+  /** Month (1–12) and date (1–31) the rings sit on in the preview. */
+  today: { month: number; date: number }
+}
+
+export interface CalendarModel extends KeychainModel {
+  print: {
+    /** Everything on the plate in one file (colour change by height). */
+    all: THREE.BufferGeometry
+    plate: THREE.BufferGeometry
+    buttons: THREE.BufferGeometry
+    ink: THREE.BufferGeometry
+    /** The two loose rings (month and date), side by side. */
+    rings: THREE.BufferGeometry
+    base?: THREE.BufferGeometry
+  }
+  /** Plate height hidden in the base slot (stand style). */
+  hidden: number
+  plateHeight: number
+}
+
+export async function buildCalendar(o: CalendarOptions, fontOpt: FontOption): Promise<CalendarModel> {
+  const W = CAL_W
+  const T = CAL_THICK
+  const stand = o.style === 'stand'
+  const rad = (CAL_TILT * Math.PI) / 180
+  const tan = Math.tan(rad)
+  const hidden = stand ? (CAL_BASE_HEIGHT - CAL_BASE_FLOOR) / Math.cos(rad) : 0
+  // Drawing mm (top-left origin) → plate mm (centre of the visible face, y up).
+  const P = (x: number, y: number): [number, number] => [x - W / 2, CAL_H / 2 - y]
+  const bottom = -CAL_H / 2 - hidden
+
+  // Plate: rounded; square bottom corners when it goes into the base.
+  const r = CAL_RADIUS
+  const rounded = offset([rect(-W / 2 + r, bottom + r, W / 2 - r, CAL_H / 2 - r)], r)
+  const outline = stand ? union([...rounded, rect(-W / 2, bottom, W / 2, 0)]) : rounded
+
+  // Panel outlines.
+  const panel = (x0: number, y0: number, x1: number, y1: number) => {
+    const [a, b] = P(x0, y1)
+    const [c, d] = P(x1, y0)
+    const outer = offset([rect(a + 6, b + 6, c - 6, d - 6)], 6)
+    return clip(outer, offset(outer, -CAL_PANEL_LINE), ClipperLib.ClipType.ctDifference)
+  }
+  const panels = [...panel(6, 20, 224, 75), ...panel(6, 80, 224, 174)]
+
+  // Buttons with their labels.
+  const { months, dates } = calendarButtons(o.lang, o.monthNames)
+  const discs: Path[] = []
+  const labels: Path[] = []
+  for (const btn of [...months, ...dates]) {
+    const [cx, cy] = P(btn.x, btn.y)
+    discs.push(circle(cx, cy, btn.r, 64))
+    const t = await textOutline(btn.label, fontOpt, 10)
+    if (!t.length) continue
+    const b = boundsMm(t)
+    const k = Math.min((btn.r * 0.95) / (b.maxY - b.minY), (btn.r * 1.5) / (b.maxX - b.minX))
+    labels.push(...transform(t, (x, y) => [cx + (x - (b.minX + b.maxX) / 2) * k, cy + (y - (b.minY + b.maxY) / 2) * k]))
+  }
+
+  // Header: logo on the right, text on the left; panel labels.
+  const fitInto = (paths: Path[], x0: number, x1: number, yc: number, hMax: number, align: 'left' | 'right') => {
+    if (!paths.length) return { paths: [] as Path[], w: 0 }
+    const b = boundsMm(paths)
+    const k = Math.min(hMax / (b.maxY - b.minY), (x1 - x0) / (b.maxX - b.minX))
+    const w = (b.maxX - b.minX) * k
+    const left = align === 'left' ? x0 : x1 - w
+    return { paths: transform(paths, (x, y) => [left + (x - b.minX) * k, yc + (y - (b.minY + b.maxY) / 2) * k]), w }
+  }
+  const [hx0, hy] = P(9, 11)
+  const [hx1] = P(221, 0)
+  const logo = o.logo?.length ? fitInto(o.logo, hx1 - 60, hx1, hy, 13, 'right') : { paths: [], w: 0 }
+  const headerText = o.header.trim() ? await textOutline(o.header.trim(), fontOpt, 10) : []
+  const header = fitInto(headerText, hx0, hx1 - (logo.w ? logo.w + 6 : 0), hy, 9, 'left')
+  const L = CAL_LABELS[o.lang]
+  const [lx] = P(13, 0)
+  const monthLabel = fitInto(await textOutline(L.month, fontOpt, 10), lx, lx + 60, P(0, 28)[1], 5.5, 'left')
+  const dateLabel = fitInto(await textOutline(L.date, fontOpt, 10), lx, lx + 60, P(0, 88)[1], 5.5, 'left')
+
+  // Solids. Heights: plate 0..T, buttons and panel lines up to T+2, numbers to T+2.6; the header,
+  // labels and logo stand the full T..T+2.6 so their top shows the text colour.
+  const plate = slab(outline, 0, T)
+  if (stand) {
+    // Bevel the bottom edge to the tilt so the plate sits flat on the slot floor.
+    const pos = plate.getAttribute('position')
+    for (let i = 0; i < pos.count; i++) if (Math.abs(pos.getY(i) - bottom) < 1e-4) pos.setY(i, bottom + (T - pos.getZ(i)) * tan)
+    pos.needsUpdate = true
+    plate.computeVertexNormals()
+  }
+  const buttons = mergeGeometries([slab(union(discs), T, T + CAL_BUTTON), slab(union(panels), T, T + CAL_PANEL_RAISE)])!
+  const ink = mergeGeometries(
+    [
+      slab(union(labels), T + CAL_BUTTON, T + CAL_BUTTON + CAL_INK),
+      slab(union([...header.paths, ...logo.paths, ...monthLabel.paths, ...dateLabel.paths]), T, T + CAL_BUTTON + CAL_INK),
+    ].filter((g) => g.getAttribute('position').count > 0),
+  )!
+
+  // Rings: one for a month button, one for a date button.
+  const ring = (rIn: number, cx: number, cy: number, z = 0) =>
+    slab(clip([circle(cx, cy, rIn + CAL_RING_WALL, 96)], [circle(cx, cy, rIn, 96)], ClipperLib.ClipType.ctDifference), z, z + CAL_RING_H)
+  const mR = months[0].r + CAL_RING_FIT
+  const dR = dates[0].r + CAL_RING_FIT
+  const rings = mergeGeometries([ring(mR, -mR - 4, 0), ring(dR, dR + 4, 0)])!
+  const m = months[Math.min(11, Math.max(0, o.today.month - 1))]
+  const d = dates[Math.min(30, Math.max(0, o.today.date - 1))]
+  const ringsPlaced = mergeGeometries([ring(mR, ...P(m.x, m.y), T), ring(dR, ...P(d.x, d.y), T)])!
+
+  // Desk base: a bar with a slot leaning back by the tilt.
+  let base: THREE.BufferGeometry | undefined
+  if (stand) {
+    const D = CAL_BASE_DEPTH
+    const BH = CAL_BASE_HEIGHT
+    const F = CAL_BASE_FLOOR
+    const c = CAL_BASE_CHAMFER
+    const w = (T + 2 * CAL_FIT) / Math.cos(rad)
+    const s0 = CAL_SLOT_FRONT
+    const lean = (BH - F) * tan
+    base = prismX(
+      [
+        [-D / 2, 0],
+        [D / 2, 0],
+        [D / 2, BH - c],
+        [D / 2 - c, BH],
+        [s0 + w + lean, BH],
+        [s0 + w, F],
+        [s0, F],
+        [s0 + lean, BH],
+        [-D / 2 + c, BH],
+        [-D / 2, BH - c],
+      ],
+      -W / 2,
+      W / 2,
+    )
+  }
+
+  // Preview: flat as printed, or leaning in the base.
+  let view = { plate: plate as THREE.BufferGeometry, parts: [buttons, ink, ringsPlaced] }
+  if (base) {
+    const upright = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1)
+    const pose = new THREE.Matrix4().makeRotationX(-rad).multiply(upright)
+    const corner = new THREE.Vector3(0, bottom, T).applyMatrix4(pose)
+    pose.premultiply(new THREE.Matrix4().makeTranslation(-corner.x, CAL_SLOT_FRONT + CAL_FIT - corner.y, CAL_BASE_FLOOR - corner.z))
+    view = { plate: mergeGeometries([plate.clone().applyMatrix4(pose), base])!, parts: view.parts.map((g) => g.clone().applyMatrix4(pose)) }
+  }
+  const text = mergeGeometries(view.parts)!
+  view.plate.computeBoundingBox()
+  text.computeBoundingBox()
+  const vb = view.plate.boundingBox!.clone().union(text.boundingBox!)
+  return {
+    plate: view.plate,
+    text,
+    parts: view.parts,
+    width: vb.max.x - vb.min.x,
+    length: vb.max.y - vb.min.y,
+    height: vb.max.z - vb.min.z,
+    print: { all: mergeGeometries([plate, buttons, ink])!, plate, buttons, ink, rings, base },
+    hidden,
+    plateHeight: CAL_H + hidden,
+  }
+}

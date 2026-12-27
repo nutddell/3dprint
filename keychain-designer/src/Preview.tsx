@@ -34,6 +34,8 @@ interface Scene3D {
   textMat: THREE.MeshStandardMaterial
   grid: THREE.GridHelper
   fitWidth: number
+  /** Height of the point the camera looks at (half of a standing model's height). */
+  fitLift: number
   /** Framing waits for a real size when the model arrives while its tab is hidden. */
   needsFit: boolean
   host: HTMLDivElement
@@ -54,8 +56,8 @@ function frame(s: Scene3D) {
   const fitH = s.fitWidth / Math.max(s.camera.aspect, 0.6)
   const dist = (fitH / 2 / Math.tan(fov / 2)) * 1.2 + 10
   const dir = new THREE.Vector3(0, 1.3, 1).normalize()
-  s.camera.position.copy(dir.multiplyScalar(dist))
-  s.controls.target.set(0, 0, 0)
+  s.camera.position.copy(dir.multiplyScalar(dist)).add(new THREE.Vector3(0, s.fitLift, 0))
+  s.controls.target.set(0, s.fitLift, 0)
 }
 
 export default function Preview({ model, textColor, plateColor, dark, lift = 0, backColor, flip = false, partColors }: Props) {
@@ -103,7 +105,7 @@ export default function Preview({ model, textColor, plateColor, dark, lift = 0, 
     controls.maxDistance = 4000 // signs are over a metre wide
 
     const render = () => renderer.render(scene, camera)
-    const s: Scene3D = { renderer, camera, controls, scene, group, stand, pivot, flipTarget: 0, backMat, plateMat, textMat, grid, fitWidth: 0, needsFit: false, host, top: new THREE.Group(), partMats: [], liftTarget: 0, render }
+    const s: Scene3D = { renderer, camera, controls, scene, group, stand, pivot, flipTarget: 0, backMat, plateMat, textMat, grid, fitWidth: 0, fitLift: 0, needsFit: false, host, top: new THREE.Group(), partMats: [], liftTarget: 0, render }
     sceneRef.current = s
 
     const resize = () => {
@@ -170,9 +172,11 @@ export default function Preview({ model, textColor, plateColor, dark, lift = 0, 
     // Two-sided models are built around z = 0 (front up, back down): stand them on the grid.
     s.stand.position.z = model.back ? model.height / 2 : 0
 
-    const span = Math.max(model.width, model.length * 1.6)
+    const span = Math.max(model.width, model.length * 1.6, model.height * 1.4)
     if (s.fitWidth === 0 || s.needsFit || span > s.fitWidth * 1.15 || span < s.fitWidth * 0.6) {
       s.fitWidth = span
+      // Standing models (calendar, desk signs) are looked at from their middle, not the floor.
+      s.fitLift = model.height > 40 ? model.height / 2 : 0
       frame(s)
     }
   }, [model])

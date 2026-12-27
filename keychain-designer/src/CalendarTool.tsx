@@ -210,8 +210,8 @@ export default function CalendarTool({ dark }: { dark: boolean }) {
         </div>
 
         <ColorField label="สีพื้น" value={plateColor} onChange={setPlateColor} />
-        <ColorField label="สีปุ่ม (และเส้นกรอบช่อง)" value={buttonColor} onChange={setButtonColor} />
-        <ColorField label="สีตัวอักษรและตัวเลข" value={inkColor} onChange={setInkColor} />
+        <ColorField label="สีปุ่ม (รวมข้อความด้านบน โลโก้ และเส้นกรอบช่อง)" value={buttonColor} onChange={setButtonColor} />
+        <ColorField label="สีตัวเลขบนปุ่ม" value={inkColor} onChange={setInkColor} />
         <ColorField label="สีกรอบครอบปุ่ม" value={ringColor} onChange={setRingColor} />
 
         <div className="field download">
@@ -233,8 +233,8 @@ export default function CalendarTool({ dark }: { dark: boolean }) {
             )}
           </div>
           <div className="sub">
-            เครื่องสีเดียว: โหลด “หน้าปฏิทิน” แล้วตั้งเปลี่ยนสีที่ <b>{CAL_THICK} mm</b> (สีปุ่ม) และ <b>{CAL_THICK + CAL_BUTTON} mm</b> (สีตัวอักษร) ·
-            ข้อความด้านบนจะมีด้านข้างเป็นสีปุ่ม หน้าบนเป็นสีตัวอักษร
+            พิมพ์ 3 ชั้นสี: พื้น 0–{CAL_THICK} mm → ปุ่ม ข้อความด้านบน โลโก้ เส้นกรอบ {CAL_THICK}–{CAL_THICK + CAL_BUTTON} mm → ตัวเลขบนปุ่ม ·
+            เครื่องสีเดียว: โหลด “หน้าปฏิทิน” แล้วตั้งเปลี่ยนสีที่ <b>{CAL_THICK} mm</b> และ <b>{CAL_THICK + CAL_BUTTON} mm</b>
           </div>
           <div className="sub">เครื่องหลายสี (AMS): โหลดแยกสีด้านล่าง ลากเข้า slicer พร้อมกันแล้วรวมเป็นวัตถุเดียว</div>
           <div className="download-grid">
@@ -248,7 +248,7 @@ export default function CalendarTool({ dark }: { dark: boolean }) {
             </button>
             <button className="dl-btn" disabled={off} onClick={() => save(model?.print.ink, 'part-text')}>
               <span className="dl-dot" style={{ background: inkColor }} />
-              แยกสี: ตัวอักษร
+              แยกสี: ตัวเลขบนปุ่ม
             </button>
           </div>
           <div className="sub">

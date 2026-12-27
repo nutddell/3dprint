@@ -2293,7 +2293,6 @@ export const CAL_BUTTON = 2 // mm the buttons stand above the plate
 export const CAL_INK = 0.6 // mm the numbers stand on the buttons
 const CAL_RADIUS = 10
 const CAL_PANEL_LINE = 1 // panel outline width
-const CAL_PANEL_RAISE = 1 // panel outline height
 const CAL_RING_FIT = 0.5 // ring inner clearance (radius)
 const CAL_RING_WALL = 1.6
 const CAL_RING_H = 3
@@ -2420,8 +2419,8 @@ export async function buildCalendar(o: CalendarOptions, fontOpt: FontOption): Pr
   const monthLabel = fitInto(await textOutline(L.month, fontOpt, 10), lx, lx + 60, P(0, 28)[1], 5.5, 'left')
   const dateLabel = fitInto(await textOutline(L.date, fontOpt, 10), lx, lx + 60, P(0, 88)[1], 5.5, 'left')
 
-  // Solids. Heights: plate 0..T, buttons and panel lines up to T+2, numbers to T+2.6; the header,
-  // labels and logo stand the full T..T+2.6 so their top shows the text colour.
+  // Solids, three levels only: plate 0..T, then buttons together with the header, labels, logo
+  // and panel lines up to T+2 (button colour), then the numbers on the buttons up to T+2.6.
   const plate = slab(outline, 0, T)
   if (stand) {
     // Bevel the bottom edge to the tilt so the plate sits flat on the slot floor.
@@ -2430,13 +2429,12 @@ export async function buildCalendar(o: CalendarOptions, fontOpt: FontOption): Pr
     pos.needsUpdate = true
     plate.computeVertexNormals()
   }
-  const buttons = mergeGeometries([slab(union(discs), T, T + CAL_BUTTON), slab(union(panels), T, T + CAL_PANEL_RAISE)])!
-  const ink = mergeGeometries(
-    [
-      slab(union(labels), T + CAL_BUTTON, T + CAL_BUTTON + CAL_INK),
-      slab(union([...header.paths, ...logo.paths, ...monthLabel.paths, ...dateLabel.paths]), T, T + CAL_BUTTON + CAL_INK),
-    ].filter((g) => g.getAttribute('position').count > 0),
-  )!
+  const buttons = slab(
+    union([...discs, ...panels, ...header.paths, ...logo.paths, ...monthLabel.paths, ...dateLabel.paths]),
+    T,
+    T + CAL_BUTTON,
+  )
+  const ink = slab(union(labels), T + CAL_BUTTON, T + CAL_BUTTON + CAL_INK)
 
   // Rings: one for a month button, one for a date button.
   const ring = (rIn: number, cx: number, cy: number, z = 0) =>

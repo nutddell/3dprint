@@ -173,10 +173,11 @@ export default function Preview({ model, textColor, plateColor, dark, lift = 0, 
     s.stand.position.z = model.back ? model.height / 2 : 0
 
     const span = Math.max(model.width, model.length * 1.6, model.height * 1.4)
-    if (s.fitWidth === 0 || s.needsFit || span > s.fitWidth * 1.15 || span < s.fitWidth * 0.6) {
+    // Standing models (calendar, desk signs) are looked at from their middle, not the floor.
+    const lift = model.height > 40 ? model.height / 2 : 0
+    if (s.fitWidth === 0 || s.needsFit || span > s.fitWidth * 1.15 || span < s.fitWidth * 0.6 || Math.abs(lift - s.fitLift) > 20) {
       s.fitWidth = span
-      // Standing models (calendar, desk signs) are looked at from their middle, not the floor.
-      s.fitLift = model.height > 40 ? model.height / 2 : 0
+      s.fitLift = lift
       frame(s)
     }
   }, [model])

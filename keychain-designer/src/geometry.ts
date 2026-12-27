@@ -2124,12 +2124,79 @@ export interface NameTagModel extends PlateModel {
   tagWidth: number
 }
 
+export const TAG_EMOJI_SHARE = 0.15 // width share each emoji keeps, however long the name is
+const TAG_EMOJI_MIN = 6 // mm: smaller emoji lose their details in print
+const TAG_EMOJI_MAX_H = 0.65 // emoji height limit, share of the room inside the border
+const TAG_EMOJI_TOTAL = 0.5 // all emoji together take at most half the line
+const TAG_TEXT_H = 0.72 // text height limit, share of the room inside the border
+
+/**
+ * One line of name with emoji. Emoji do not scale with the text: each keeps its own share of the
+ * width (at least TAG_EMOJI_MIN mm), and the text pieces share what is left, so a long name makes
+ * the letters smaller but never the emoji.
+ */
+async function layoutTagLine(name: string, fontOpt: FontOption, x0: number, x1: number, my: number, areaH: number, share: number): Promise<Path[]> {
+  const segs: { emoji: boolean; s: string }[] = []
+  for (const ch of Array.from(cleanEmoji(name).trim())) {
+    const emoji = isEmoji(ch)
+    const last = segs[segs.length - 1]
+    if (emoji || !last || last.emoji) segs.push({ emoji, s: ch })
+    else last.s += ch
+  }
+  const pieces = (
+    await Promise.all(
+      segs.map(async (g) => {
+        const text = g.emoji ? g.s : g.s.trim()
+        const paths = text ? await textOutline(text, fontOpt, 10) : []
+        return paths.length ? { emoji: g.emoji, paths, b: boundsMm(paths) } : null
+      }),
+    )
+  ).filter((p): p is { emoji: boolean; paths: Path[]; b: ReturnType<typeof boundsMm> } => p !== null)
+  if (!pieces.length) return []
+
+  const areaW = x1 - x0
+  const nE = pieces.filter((p) => p.emoji).length
+  const texts = pieces.filter((p) => !p.emoji)
+  const gap = 1.2 // mm between an emoji and the text next to it
+  const gaps = gap * (pieces.length - 1)
+  // Emoji size: its width share (bounded so a few emoji never crowd out the name).
+  let E = Math.min(areaH * TAG_EMOJI_MAX_H, Math.max(TAG_EMOJI_MIN, areaW * share))
+  if (texts.length) E = Math.min(E, (areaW * TAG_EMOJI_TOTAL) / Math.max(1, nE))
+  else E = Math.min(areaH * TAG_EMOJI_MAX_H, (areaW - gaps) / Math.max(1, nE))
+  const emojiScale = (p: (typeof pieces)[number]) => E / Math.max(p.b.maxX - p.b.minX, p.b.maxY - p.b.minY)
+  const emojiW = pieces.filter((p) => p.emoji).reduce((a, p) => a + (p.b.maxX - p.b.minX) * emojiScale(p), 0)
+
+  // One scale for every text piece (same letter size), fitted to the width left and the height.
+  const tMinY = Math.min(...texts.map((p) => p.b.minY))
+  const tMaxY = Math.max(...texts.map((p) => p.b.maxY))
+  const textW = texts.reduce((a, p) => a + p.b.maxX - p.b.minX, 0)
+  const k = texts.length ? Math.min((areaH * TAG_TEXT_H) / (tMaxY - tMinY), Math.max(0, areaW - emojiW - gaps) / textW) : 0
+  const total = emojiW + textW * k + gaps
+  let x = (x0 + x1) / 2 - total / 2
+  const out: Path[] = []
+  for (const p of pieces) {
+    if (p.emoji) {
+      const e = emojiScale(p)
+      const cy = (p.b.minY + p.b.maxY) / 2
+      out.push(...transform(p.paths, (px, py) => [x + (px - p.b.minX) * e, my + (py - cy) * e]))
+      x += (p.b.maxX - p.b.minX) * e + gap
+    } else {
+      // Text pieces share a baseline: centre their common height, not each piece's own.
+      const cy = (tMinY + tMaxY) / 2
+      out.push(...transform(p.paths, (px, py) => [x + (px - p.b.minX) * k, my + (py - cy) * k]))
+      x += (p.b.maxX - p.b.minX) * k + gap
+    }
+  }
+  return union(out)
+}
+
 export async function buildNameTag(
   name: string,
   shape: TagShape,
   fontOpt: FontOption,
   border = true,
   logo?: TagLogo,
+  emojiShare = TAG_EMOJI_SHARE,
 ): Promise<NameTagModel | null> {
   const H = TAG_H
   // Room inside the border/padding, measured on the 55 mm tag (the same for every length).
@@ -2184,20 +2251,7 @@ export async function buildNameTag(
       x1 = area.maxX - logoW - TAG_LOGO_GAP
     }
   }
-  const areaW = x1 - x0
-  let words: Path[] = []
-  const text = name.trim()
-  if (text) {
-    const paths = await textOutline(text, fontOpt, 10)
-    if (paths.length) {
-      const b = boundsMm(paths)
-      const k = Math.min((areaH * 0.72) / (b.maxY - b.minY), areaW / (b.maxX - b.minX))
-      const cx = (b.minX + b.maxX) / 2
-      const cy = (b.minY + b.maxY) / 2
-      const mx = (x0 + x1) / 2
-      words = transform(paths, (x, y) => [mx + (x - cx) * k, my + (y - cy) * k])
-    }
-  }
+  const words = await layoutTagLine(name, fontOpt, x0, x1, my, areaH, emojiShare)
 
   const plate = slab(body, 0, PLATE_THICK)
   const top = union([...borderLine, ...logoPaths, ...words])

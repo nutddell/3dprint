@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { saveStl } from './exportStl'
 import { FontPicker } from './FontPicker'
 import { FONTS, type FontOption } from './fonts'
-import { buildNameTag, PLATE_THICK, TAG_H, TAG_MAX_W, TAG_SHAPES, TAG_W, tagShapeSvg, type NameTagModel, type TagLogoPlace, type TagShape } from './geometry'
+import { buildNameTag, PLATE_THICK, TAG_H, TAG_MAX_W, TAG_EMOJI_SHARE, TAG_SHAPES, TAG_W, tagShapeSvg, type NameTagModel, type TagLogoPlace, type TagShape } from './geometry'
 import { loadImage, traceImage, type LoadedImage } from './imageTrace'
 import { EMOJI_GROUPS, EMOJIS, cleanEmoji, isEmoji } from './emojis'
 import { ColorField, PreviewCard } from './shared'
 
-const NAME_MAX = 16
+const NAME_MAX = 24
 
 const SHAPE_LABEL: Record<TagShape, string> = {
   rounded: 'ขอบตรง',
@@ -36,6 +36,7 @@ export default function NameTagTool({ dark }: { dark: boolean }) {
   const [name, setName] = useState('🐱 Mali 💖')
   const [shape, setShape] = useState<TagShape>('wave')
   const [border, setBorder] = useState(true)
+  const [emojiShare, setEmojiShare] = useState(TAG_EMOJI_SHARE)
   const [font, setFont] = useState<FontOption>(FONTS.find((f) => f.id === 'mitr')!)
   const [plateColor, setPlateColor] = useState('#ffffff')
   const [inkColor, setInkColor] = useState('#f28cb1')
@@ -61,7 +62,7 @@ export default function NameTagTool({ dark }: { dark: boolean }) {
       setBusy(true)
       try {
         const traced = logoImg ? traceImage(logoImg, logoInvert, logoLevel / 100, 40) : null
-        const m = await buildNameTag(name, shape, font, border, traced ? { paths: traced.paths, place: logoPlace } : undefined)
+        const m = await buildNameTag(name, shape, font, border, traced ? { paths: traced.paths, place: logoPlace } : undefined, emojiShare)
         if (id !== buildId.current) return
         setModel(m)
         setError(logoImg && !traced ? 'ไม่พบลายในโลโก้ ลองปรับระดับการแยกลาย หรือกดสลับลายกับพื้น' : '')
@@ -72,7 +73,7 @@ export default function NameTagTool({ dark }: { dark: boolean }) {
       }
     }, 150)
     return () => clearTimeout(t)
-  }, [name, shape, font, border, logoImg, logoPlace, logoInvert, logoLevel])
+  }, [name, shape, font, border, emojiShare, logoImg, logoPlace, logoInvert, logoLevel])
 
   const openLogo = async (file: File | undefined) => {
     if (!file) return
@@ -131,6 +132,23 @@ export default function NameTagTool({ dark }: { dark: boolean }) {
           <div className="sub" style={{ marginTop: 0 }}>
             วางเคอร์เซอร์ตรงที่อยากใส่ (หน้า กลาง หรือหลังชื่อ) แล้วกดอิโมจิ
           </div>
+          <div className="row">
+            <label>ขนาดอิโมจิ (ต่อ 1 ตัว)</label>
+          </div>
+          <div className="segmented" role="group" aria-label="ขนาดอิโมจิ">
+            {(
+              [
+                [0.1, 'เล็ก 10%'],
+                [0.15, 'กลาง 15%'],
+                [0.2, 'ใหญ่ 20%'],
+              ] as const
+            ).map(([v, label]) => (
+              <button key={v} className={emojiShare === v ? 'selected' : ''} aria-pressed={emojiShare === v} onClick={() => setEmojiShare(v)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="sub">อิโมจิแต่ละตัวจองพื้นที่ไว้เท่านี้ (อย่างน้อย 6 mm) ไม่เล็กลงตามความยาวชื่อ ตัวอักษรใช้พื้นที่ที่เหลือ</div>
           {EMOJI_GROUPS.map((g) => (
             <div key={g.label}>
               <div className="sub">{g.label}</div>

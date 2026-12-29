@@ -16,7 +16,7 @@ import {
 import { loadImage, traceImage, type LoadedImage } from './imageTrace'
 import { Color3mfButton, ColorField, PreviewCard } from './shared'
 
-const MAX_CHARS = 40
+const MAX_CHARS = 60
 
 /** ASCII-only file name (Chrome drops names with Thai combining marks). */
 function stemOf(text: string) {
@@ -123,7 +123,7 @@ export default function HouseSignTool({ dark }: { dark: boolean }) {
             onChange={(e) => setText(e.target.value.split('\n').slice(0, HSIGN_MAX_LINES).join('\n'))}
           />
           <div className="sub">
-            กด Enter ขึ้นบรรทัดใหม่ได้ (สูงสุด {HSIGN_MAX_LINES} บรรทัด) · ตัวอักษรย่อขยายให้พอดีกรอบและจัดกึ่งกลางให้เอง
+            กด Enter ขึ้นบรรทัดใหม่ได้ (สูงสุด {HSIGN_MAX_LINES} บรรทัด) · ตัวอักษรย่อขยายให้พอดีกรอบและจัดกึ่งกลางให้เอง · บรรทัดล่างเล็กกว่าบรรทัดบน ถ้ายาวจะย่อเฉพาะบรรทัดล่างก่อน
             {model && model.textHeight > 0 && ` · ตัวอักษรสูง ~${model.textHeight.toFixed(0)} mm`}
             {lines.length > 1 && ' (บรรทัดยาวสุดเป็นตัวกำหนดขนาด)'}
           </div>

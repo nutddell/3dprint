@@ -1712,7 +1712,9 @@ const HSIGN_BORDER = 2 // border line width
 const HSIGN_PAD = 5 // border line → text
 const HSIGN_TEXT_MAX = 0.8 // text height as a share of the space inside the border
 export const HSIGN_MAX_LINES = 2
-const HSIGN_LINE_GAP = 0.3 // between lines, share of the line height
+const HSIGN_LINE_GAP = 0.3 // between lines, share of the first line's height
+const HSIGN_LINE2 = 0.72 // second line size, share of the first
+const HSIGN_LINE2_MIN = 0.5 // a long second line shrinks alone down to this, then both lines shrink
 const HSIGN_FIT = 0.3 // slot clearance per side
 const HSIGN_BASE_DEPTH = 40
 const HSIGN_BASE_HEIGHT = 12
@@ -1823,23 +1825,37 @@ export async function buildHouseSign(
   const outs = (await Promise.all(lines.map((l) => textOutline(l, fontOpt, 10)))).filter((o) => o.length)
   if (outs.length) {
     const bs = outs.map(boundsMm)
-    const lh = Math.max(...bs.map((b) => b.maxY - b.minY))
-    const gap = lh * HSIGN_LINE_GAP
-    // Stack lines top-down, each centred on x = 0, in font units.
-    let y = 0
-    const stacked: Path[] = []
+    const aw = area.maxX - area.minX
+    const ah = (area.maxY - area.minY) * HSIGN_TEXT_MAX
+    // Line sizes relative to the first: the second line is smaller (a title under a name), and a
+    // long second line shrinks on its own, down to HSIGN_LINE2_MIN, before the first one does.
+    const rel: number[] = bs.map((_, i) => (i === 0 ? 1 : HSIGN_LINE2))
+    const fit = () => {
+      const h = bs.reduce((sum, b, i) => sum + (b.maxY - b.minY) * rel[i], 0) + (bs.length - 1) * (bs[0].maxY - bs[0].minY) * HSIGN_LINE_GAP
+      const w = Math.max(...bs.map((b, i) => (b.maxX - b.minX) * rel[i]))
+      return Math.min(ah / h, aw / w)
+    }
+    let k = fit()
+    for (let pass = 0; pass < 3 && bs.length > 1; pass++) {
+      const b = bs[1]
+      const room = aw / ((b.maxX - b.minX) * k) // largest rel that fits the width
+      rel[1] = Math.max(HSIGN_LINE2_MIN, Math.min(HSIGN_LINE2, room))
+      k = fit()
+    }
+    const gap = (bs[0].maxY - bs[0].minY) * HSIGN_LINE_GAP * k
+    const heights = bs.map((b, i) => (b.maxY - b.minY) * rel[i] * k)
+    const total = heights.reduce((x, y) => x + y, 0) + gap * (bs.length - 1)
+    const cx = (area.minX + area.maxX) / 2
+    let top = (area.minY + area.maxY) / 2 + total / 2
+    words = []
     outs.forEach((o, i) => {
       const b = bs[i]
-      const dy = y - b.maxY
-      stacked.push(...transform(o, (x, yy) => [x - (b.minX + b.maxX) / 2, yy + dy]))
-      y -= b.maxY - b.minY + gap
+      const kk = rel[i] * k
+      const t = top
+      words.push(...transform(o, (x, yy) => [cx + (x - (b.minX + b.maxX) / 2) * kk, t - (b.maxY - yy) * kk]))
+      top -= heights[i] + gap
     })
-    const nb = boundsMm(stacked)
-    const k = Math.min(((area.maxY - area.minY) * HSIGN_TEXT_MAX) / (nb.maxY - nb.minY), (area.maxX - area.minX) / (nb.maxX - nb.minX))
-    const cx = (area.minX + area.maxX) / 2
-    const cy = (area.minY + area.maxY) / 2
-    words = transform(stacked, (x, yy) => [cx + x * k, cy + (yy - (nb.minY + nb.maxY) / 2) * k])
-    textHeight = Math.max(...bs.map((b) => b.maxY - b.minY)) * k
+    textHeight = heights[0]
   }
 
   // Plate, lying on its back (front = +Z). Stand style: bevel the bottom edge so it sits flat

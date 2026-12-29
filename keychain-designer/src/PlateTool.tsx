@@ -3,7 +3,7 @@ import { saveStl } from './exportStl'
 import { FontPicker } from './FontPicker'
 import { FONTS, type FontOption } from './fonts'
 import { buildLicensePlate, PLATE_SIZE, PLATE_THICK, type PlateKind, type PlateModel } from './geometry'
-import { ColorField, PreviewCard } from './shared'
+import { Color3mfButton, ColorField, PreviewCard } from './shared'
 
 const NUMBER_MAX = 4
 const HEAD_MAX = 12
@@ -98,7 +98,8 @@ export default function PlateTool({ dark }: { dark: boolean }) {
         <ColorField label="สีตัวอักษรและเส้นขอบ" value={inkColor} onChange={setInkColor} />
 
         <div className="field download">
-          <label>ดาวน์โหลดไฟล์ STL</label>
+          <label>ดาวน์โหลดไฟล์</label>
+          <Color3mfButton disabled={off} filename={`${stem}-color.3mf`} objects={() => (model ? [{ name: 'plate', parts: [{ name: 'plate', geometry: model.plate, color: plateColor }, { name: 'text', geometry: model.text, color: inkColor }] }] : null)} />
           <div className="download-grid">
             <button className="dl-btn primary" disabled={off} onClick={() => model && saveStl(model.sign, `${stem}.stl`)}>
               <span className="dl-dot" style={{ background: inkColor }} />

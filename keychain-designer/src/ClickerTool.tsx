@@ -15,7 +15,7 @@ import {
   type ClickerTextPlace,
   type ClickerV1Model,
 } from './geometry'
-import { ColorField, PreviewCard } from './shared'
+import { Color3mfButton, ColorField, PreviewCard } from './shared'
 import { FontPicker } from './FontPicker'
 
 const MAX_CHARS = 12
@@ -291,7 +291,25 @@ export default function ClickerTool({ dark }: { dark: boolean }) {
 
         {version !== 'v1' ? (
           <div className="field download">
-            <label>ดาวน์โหลดไฟล์ STL</label>
+            <label>ดาวน์โหลดไฟล์</label>
+            <Color3mfButton
+              disabled={off || !v2}
+              filename={`${stem}-color.3mf`}
+              objects={() =>
+                v2
+                  ? [
+                      { name: 'housing', parts: [{ name: 'housing', geometry: v2.print.base, color: bodyColor }] },
+                      {
+                        name: 'cap',
+                        parts: [
+                          { name: 'cap', geometry: v2.print.lidBody, color: bodyColor },
+                          ...(v2.print.lidName ? [{ name: 'name', geometry: v2.print.lidName, color: nameColor }] : []),
+                        ],
+                      },
+                    ]
+                  : null
+              }
+            />
             <div className="download-grid">
               <button className="dl-btn" disabled={off || !v2} onClick={() => v2 && saveStl(v2.print.base, `${stem}-base.stl`)}>
                 <span className="dl-dot" style={{ background: bodyColor }} />
@@ -318,7 +336,20 @@ export default function ClickerTool({ dark }: { dark: boolean }) {
           </div>
         ) : (
           <div className="field download">
-            <label>ดาวน์โหลดไฟล์ STL (3 ชิ้น)</label>
+            <label>ดาวน์โหลดไฟล์</label>
+            <Color3mfButton
+              disabled={off || !v1}
+              filename={`${stem}-v1-color.3mf`}
+              objects={() =>
+                v1
+                  ? [
+                      { name: 'housing', parts: [{ name: 'housing', geometry: v1.print.base, color: bodyColor }] },
+                      { name: 'cap', parts: [{ name: 'cap', geometry: v1.print.lid, color: bodyColor }] },
+                      ...(hasName ? [{ name: 'name', parts: [{ name: 'name', geometry: v1.print.name, color: nameColor }] }] : []),
+                    ]
+                  : null
+              }
+            />
             <div className="download-grid">
               <button className="dl-btn" disabled={off || !v1} onClick={() => v1 && saveStl(v1.print.base, `${stem}-v1-housing.stl`)}>
                 <span className="dl-dot" style={{ background: bodyColor }} />

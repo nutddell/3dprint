@@ -14,7 +14,7 @@ import {
   type HouseSignStyle,
 } from './geometry'
 import { loadImage, traceImage, type LoadedImage } from './imageTrace'
-import { ColorField, PreviewCard } from './shared'
+import { Color3mfButton, ColorField, PreviewCard } from './shared'
 
 const MAX_CHARS = 40
 
@@ -218,7 +218,11 @@ export default function HouseSignTool({ dark }: { dark: boolean }) {
         <ColorField label="สีตัวอักษรและเส้นขอบ" value={inkColor} onChange={setInkColor} />
 
         <div className="field download">
-          <label>ดาวน์โหลดไฟล์ STL</label>
+          <label>ดาวน์โหลดไฟล์</label>
+          <Color3mfButton disabled={off} filename={`${stem}-color.3mf`} objects={() => (model ? [
+                    { name: 'sign', parts: [{ name: 'plate', geometry: model.print.plate, color: plateColor }, { name: 'text', geometry: model.print.design, color: inkColor }] },
+                    ...(model.base ? [{ name: 'stand', parts: [{ name: 'stand', geometry: model.base, color: plateColor }] }] : []),
+                  ] : null)} />
           <div className="download-grid">
             <button className="dl-btn primary" disabled={off} onClick={() => model && saveStl(model.print.sign, `${stem}-sign.stl`)}>
               <span className="dl-dot" style={{ background: inkColor }} />

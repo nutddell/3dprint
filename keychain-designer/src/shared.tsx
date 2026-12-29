@@ -1,5 +1,6 @@
 import Preview from './Preview'
-import { downloadStl, type StlPart } from './exportStl'
+import { downloadStl, fileStem, type StlPart } from './exportStl'
+import { filamentSlots, save3mf, type ColorObject } from './export3mf'
 import type { KeychainModel, RingOptions, RingSide } from './geometry'
 
 /** Common filament colours. */
@@ -127,6 +128,47 @@ export function ColorField(props: { label: string; value: string; onChange: (v: 
   )
 }
 
+/**
+ * "3MF with colours" download: one file whose parts already sit on their filament slots, so
+ * the slicer opens it in colour. Shows which slot is which colour.
+ */
+export function Color3mfButton(props: { disabled: boolean; filename: string; objects: () => ColorObject[] | null; onError?: (msg: string) => void }) {
+  const save = () => {
+    try {
+      const objs = props.objects()
+      if (objs?.length) save3mf(objs, props.filename)
+    } catch (e) {
+      props.onError?.(e instanceof Error ? e.message : 'สร้างไฟล์ 3MF ไม่สำเร็จ')
+    }
+  }
+  let slots: string[] = []
+  try {
+    const objs = props.disabled ? null : props.objects()
+    if (objs) slots = filamentSlots(objs)
+  } catch {
+    slots = []
+  }
+  return (
+    <div className="color3mf">
+      <button className="dl-btn primary" disabled={props.disabled} onClick={save}>
+        🎨 3MF พร้อมสี (เปิดใน slicer แล้วสีติดเลย)
+      </button>
+      {slots.length > 0 && (
+        <div className="sub">
+          ช่องเส้น (filament):{' '}
+          {slots.map((c, i) => (
+            <span key={c} className="slot-chip">
+              <span className="dl-dot" style={{ background: c }} />
+              {i + 1}
+            </span>
+          ))}{' '}
+          · ใช้ได้กับ Creality Print, Bambu Studio, OrcaSlicer — ใส่เส้นสีตามช่องนี้ใน AMS/CFS
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function DownloadField(props: {
   model: KeychainModel | null
   disabled: boolean
@@ -140,6 +182,8 @@ export function DownloadField(props: {
   plateLabel?: string
   /** How-to under the buttons; defaults to the two-colour slicer tip. */
   note?: string
+  /** Colour 3MF contents; by default the plate and the raised part in their two colours. */
+  objects?: () => ColorObject[] | null
 }) {
   const plateLabel = props.plateLabel ?? 'ฐาน'
   const off = !props.model || props.disabled
@@ -153,7 +197,28 @@ export function DownloadField(props: {
   }
   return (
     <div className="field download">
-      <label>ดาวน์โหลดไฟล์ STL</label>
+      <label>ดาวน์โหลดไฟล์</label>
+      <Color3mfButton
+        disabled={off}
+        filename={`${fileStem(props.name)}-color.3mf`}
+        onError={props.onError}
+        objects={
+          props.objects ??
+          (() =>
+            props.model
+              ? [
+                  {
+                    name: props.name || 'keychain',
+                    parts: [
+                      { name: props.plateLabel ?? 'base', geometry: props.model.plate, color: props.plateColor },
+                      { name: props.topLabel, geometry: props.model.text, color: props.single ? props.plateColor : props.topColor },
+                    ],
+                  },
+                ]
+              : null)
+        }
+      />
+      <div className="sub" style={{ marginTop: 10 }}>ไฟล์ STL (ไม่มีสี)</div>
       {props.single ? (
         <div className="download-grid">
           <button className="dl-btn primary" disabled={off} onClick={() => save('all')}>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FONTS, type FontOption } from './fonts'
 import { saveStl, fileStem } from './exportStl'
 import { buildGriptok, countLetters, GRIP_DIAMETER, GRIP_LETTER_HEIGHT, GRIP_MAX_LETTERS, GRIP_MAX_LINES, type GriptokModel } from './geometry'
-import { ColorField, PreviewCard } from './shared'
+import { Color3mfButton, ColorField, PreviewCard } from './shared'
 import { FontPicker } from './FontPicker'
 
 /** Griptok top: one word warped to fill the whole Ø35 mm disc as dimensional letters, on a base with a locating rim. */
@@ -114,7 +114,18 @@ export default function GripTool({ dark }: { dark: boolean }) {
         <ColorField label="สีฐาน" value={baseColor} onChange={setBaseColor} />
 
         <div className="field download">
-          <label>ดาวน์โหลดไฟล์ STL</label>
+          <label>ดาวน์โหลดไฟล์</label>
+          <Color3mfButton disabled={off} filename={`${stem}-color.3mf`} objects={() => (model ? [
+                    {
+                      name: 'griptok',
+                      parts: [
+                        { name: 'base', geometry: model.plate, color: baseColor },
+                        ...(model.parts && model.parts.length > 1
+                          ? model.parts.map((g, i) => ({ name: `line ${i + 1}`, geometry: g, color: colors[i] ?? colors[0] }))
+                          : [{ name: 'text', geometry: model.text, color: colors[0] }]),
+                      ],
+                    },
+                  ] : null)} />
           <div className="download-grid">
             <button className="dl-btn" disabled={off} onClick={() => model && saveStl(model.plate, `${stem}-base.stl`)}>
               <span className="dl-dot" style={{ background: baseColor }} />

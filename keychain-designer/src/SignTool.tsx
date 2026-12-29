@@ -3,7 +3,7 @@ import { fileStem, saveStl } from './exportStl'
 import { FontPicker } from './FontPicker'
 import { FONTS, type FontOption } from './fonts'
 import { buildSignLetters, countLetters, SIGN_BED, SIGN_FACE, SIGN_LIP, SIGN_PITCH, type SignModel, type SignMount } from './geometry'
-import { ColorField, PreviewCard } from './shared'
+import { Color3mfButton, ColorField, PreviewCard } from './shared'
 import type * as THREE from 'three'
 
 const MAX_LETTERS = 12
@@ -142,7 +142,11 @@ export default function SignTool({ dark }: { dark: boolean }) {
         <ColorField label="สีชิ้นหน้า (ขาวหรือพาสเทลโทนอ่อน ให้แสง LED ผ่าน)" value={faceColor} onChange={setFaceColor} lightOnly />
 
         <div className="field download">
-          <label>ดาวน์โหลดไฟล์ STL</label>
+          <label>ดาวน์โหลดไฟล์</label>
+          <Color3mfButton disabled={off} filename={`${stem}-color.3mf`} objects={() => (model ? [
+                    { name: 'frames', parts: [{ name: 'frames', geometry: model.plate, color }] },
+                    { name: 'faces', parts: [{ name: 'faces', geometry: centredAll(model.text), color: faceColor }] },
+                  ] : null)} />
           <div className="download-grid">
             <button className="dl-btn primary" disabled={off} onClick={() => model && saveStl(model.plate, `${stem}-frames.stl`)}>
               โครงทุกตัว (1 ไฟล์)

@@ -5,7 +5,7 @@ import { FONTS, type FontOption } from './fonts'
 import { buildNameTag, PLATE_THICK, TAG_H, TAG_MAX_W, TAG_EMOJI_SHARE, TAG_SHAPES, TAG_W, tagShapeSvg, type NameTagModel, type TagLogoPlace, type TagShape } from './geometry'
 import { loadImage, traceImage, type LoadedImage } from './imageTrace'
 import { EMOJI_GROUPS, EMOJIS, cleanEmoji, isEmoji } from './emojis'
-import { ColorField, PreviewCard } from './shared'
+import { Color3mfButton, ColorField, PreviewCard } from './shared'
 
 const NAME_MAX = 24
 
@@ -250,7 +250,8 @@ export default function NameTagTool({ dark }: { dark: boolean }) {
         <ColorField label="สีชื่อและเส้นขอบ" value={inkColor} onChange={setInkColor} />
 
         <div className="field download">
-          <label>ดาวน์โหลดไฟล์ STL</label>
+          <label>ดาวน์โหลดไฟล์</label>
+          <Color3mfButton disabled={off} filename={`${stem}-color.3mf`} objects={() => (model ? [{ name: 'nametag', parts: [{ name: 'tag', geometry: model.plate, color: plateColor }, { name: 'name', geometry: model.text, color: inkColor }] }] : null)} />
           <div className="download-grid">
             <button className="dl-btn primary" disabled={off} onClick={() => model && saveStl(model.sign, `${stem}.stl`)}>
               <span className="dl-dot" style={{ background: inkColor }} />

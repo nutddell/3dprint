@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { downloadStl, type StlPart } from './exportStl'
+import { downloadStl, fileStem, type StlPart } from './exportStl'
 import { FONTS, type FontOption } from './fonts'
 import {
   buildTwoSided,
@@ -12,7 +12,7 @@ import {
   type RingOptions,
 } from './geometry'
 import { inkField, loadImage, traceImage, type LoadedImage } from './imageTrace'
-import { ColorField, PreviewCard, RingField } from './shared'
+import { Color3mfButton, ColorField, PreviewCard, RingField } from './shared'
 import { FontPicker } from './FontPicker'
 import type { Path } from './units'
 
@@ -223,7 +223,13 @@ export default function TwoSidedTool({ dark }: { dark: boolean }) {
         <ColorField label="สีโลโก้ (ด้านหลัง)" value={logoColor} onChange={setLogoColor} />
 
         <div className="field download">
-          <label>ดาวน์โหลดไฟล์ STL (4 ไฟล์)</label>
+          <label>ดาวน์โหลดไฟล์</label>
+          <Color3mfButton disabled={off} filename={`${fileStem(text || 'logo')}-color.3mf`} objects={() => (model ? [
+                    { name: 'front', parts: [{ name: 'base', geometry: model.plate, color: baseColor }, { name: 'name', geometry: model.text, color: textColor }] },
+                    ...(model.back
+                      ? [{ name: 'back', parts: [{ name: 'base', geometry: model.back.printPlate, color: baseColor }, { name: 'logo', geometry: model.back.printText, color: logoColor }] }]
+                      : []),
+                  ] : null)} />
           <div className="download-grid">
             <button className="dl-btn" disabled={off} onClick={() => save('plate')}>
               <span className="dl-dot" style={{ background: baseColor }} />

@@ -1049,7 +1049,14 @@ const CLICKER_RING_THICK = 4
 
 export interface ClickerModel extends KeychainModel {
   /** Print-ready pieces: housing as is, lid name up (lid + name), and both on one plate. */
-  print: { base: THREE.BufferGeometry; lid: THREE.BufferGeometry; all: THREE.BufferGeometry }
+  print: {
+    base: THREE.BufferGeometry
+    lid: THREE.BufferGeometry
+    all: THREE.BufferGeometry
+    /** Lid without the name and the name alone, both as printed (for the colour 3MF). */
+    lidBody: THREE.BufferGeometry
+    lidName?: THREE.BufferGeometry
+  }
   nameHeight: number
   /** Height on the printed lid where the name starts (filament change), mm. */
   colorChangeAt: number
@@ -1163,7 +1170,13 @@ export async function buildClicker(
     width: hb.max.x - hb.min.x,
     length: hb.max.y - hb.min.y,
     height,
-    print: { base: housing, lid: lidPrint, all },
+    print: {
+      base: housing,
+      lid: lidPrint,
+      all,
+      lidBody: lid.clone().translate(0, 0, -foot),
+      lidName: name.length ? nameGeo.clone().translate(0, 0, -foot) : undefined,
+    },
     nameHeight,
     colorChangeAt: top - foot,
   }

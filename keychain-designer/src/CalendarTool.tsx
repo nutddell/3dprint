@@ -16,7 +16,7 @@ import {
   type CalendarStyle,
 } from './geometry'
 import { loadImage, traceImage, type LoadedImage } from './imageTrace'
-import { ColorField, PreviewCard } from './shared'
+import { Color3mfButton, ColorField, PreviewCard } from './shared'
 
 const HEADER_MAX = 40
 
@@ -215,7 +215,19 @@ export default function CalendarTool({ dark }: { dark: boolean }) {
         <ColorField label="สีกรอบครอบปุ่ม" value={ringColor} onChange={setRingColor} />
 
         <div className="field download">
-          <label>ดาวน์โหลดไฟล์ STL</label>
+          <label>ดาวน์โหลดไฟล์</label>
+          <Color3mfButton disabled={off} filename={`${stem}-color.3mf`} objects={() => (model ? [
+                    {
+                      name: 'calendar',
+                      parts: [
+                        { name: 'base', geometry: model.print.plate, color: plateColor },
+                        { name: 'buttons', geometry: model.print.buttons, color: buttonColor },
+                        { name: 'numbers', geometry: model.print.ink, color: inkColor },
+                      ],
+                    },
+                    { name: 'rings', parts: [{ name: 'rings', geometry: model.print.rings, color: ringColor }] },
+                    ...(model.print.base ? [{ name: 'stand', parts: [{ name: 'stand', geometry: model.print.base, color: plateColor }] }] : []),
+                  ] : null)} />
           <div className="download-grid">
             <button className="dl-btn primary" disabled={off} onClick={() => save(model?.print.all, 'plate')}>
               <span className="dl-dot" style={{ background: inkColor }} />
@@ -236,7 +248,7 @@ export default function CalendarTool({ dark }: { dark: boolean }) {
             พิมพ์ 3 ชั้นสี: พื้น 0–{CAL_THICK} mm → ปุ่ม ข้อความด้านบน โลโก้ เส้นกรอบ {CAL_THICK}–{CAL_THICK + CAL_BUTTON} mm → ตัวเลขบนปุ่ม ·
             เครื่องสีเดียว: โหลด “หน้าปฏิทิน” แล้วตั้งเปลี่ยนสีที่ <b>{CAL_THICK} mm</b> และ <b>{CAL_THICK + CAL_BUTTON} mm</b>
           </div>
-          <div className="sub">เครื่องหลายสี (AMS): โหลดแยกสีด้านล่าง ลากเข้า slicer พร้อมกันแล้วรวมเป็นวัตถุเดียว</div>
+          <div className="sub">เครื่องหลายสี (AMS/CFS): ใช้ปุ่ม 3MF พร้อมสีด้านบนสะดวกสุด หรือโหลด STL แยกสีด้านล่าง ลากเข้า slicer พร้อมกันแล้วรวมเป็นวัตถุเดียว</div>
           <div className="download-grid">
             <button className="dl-btn" disabled={off} onClick={() => save(model?.print.plate, 'part-base')}>
               <span className="dl-dot" style={{ background: plateColor }} />
